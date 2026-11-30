@@ -1,13 +1,13 @@
-# Adaptive Mastery & Next-Question Recommender
+# ApexEye
 
 ## Overview
 
-`adaptive-mastery` is a knowledge tracing and adaptive question recommendation system built for personalized learning. It models student mastery across multiple skills using **Multi-Skill Elo** knowledge tracing and recommends the next question that targets a **~70–75% predicted success probability** (the Zone of Proximal Development).
+**ApexEye** (`apexeye`) is an Illuminati-inspired Adaptive Mastery & Next-Question Recommender built for personalized learning. It models student mastery across multiple skills using **Multi-Skill Elo** knowledge tracing and recommends the next question that targets a **~70–75% predicted success probability** (the Zone of Proximal Development).
 
 ## Project Structure
 
 ```text
-adaptive-mastery/
+apexeye/
 ├── .gitignore
 ├── README.md
 ├── requirements.txt
@@ -22,6 +22,8 @@ adaptive-mastery/
 ## Local Setup & Run
 
 ```bash
+git clone https://github.com/<your-username>/apexeye.git
+cd apexeye
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
@@ -31,6 +33,8 @@ streamlit run src/app.py
 On Windows PowerShell:
 
 ```powershell
+git clone https://github.com/<your-username>/apexeye.git
+cd apexeye
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt

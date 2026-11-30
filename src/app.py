@@ -1,4 +1,4 @@
-"""Streamlit dashboard for Adaptive Mastery & Next-Question Recommender."""
+"""Streamlit dashboard for ApexEye."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ from src.recommender import recommend_next_questions
 
 
 def main() -> None:
-    st.set_page_config(page_title="Adaptive Mastery", layout="wide")
-    st.title("Adaptive Mastery & Next-Question Recommender")
-    st.caption("Multi-Skill Elo knowledge tracing with ~70-75% target success probability selection")
+    st.set_page_config(page_title="ApexEye", layout="wide")
+    st.title("ApexEye")
+    st.caption("Illuminati-inspired Adaptive Mastery & Next-Question Recommender — Multi-Skill Elo with ~70-75% target success probability")
 
     with st.sidebar:
         st.header("Configuration")
