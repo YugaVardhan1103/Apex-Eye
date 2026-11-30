@@ -40,16 +40,22 @@ The sidebar uploader accepts:
 
 ## Interaction CSV format
 
-Required columns:
+Required roles (any of the listed column names are accepted):
 
-| Column | Meaning |
-| --- | --- |
-| `user_id` | Learner identifier |
-| `problem_id` | Stable question/item identifier |
-| `skill_id` | Topic or skill label |
-| `correct` | 0/1 outcome (values at least 0.5 count as correct) |
+| Role | Accepted Columns | Meaning |
+| --- | --- | --- |
+| Learner ID | `user_id` or `student_id` | Learner identifier (required for student-level split) |
+| Item ID | `problem_id` or `question_id` | Stable question/item identifier |
+| Skill / Topic | `skill_id`, `topic`, `skill_name`, or `tags` | Topic or skill label |
+| Outcome | `correct` | 0/1 outcome (values at least 0.5 count as correct) |
 
-Optional `question_text` shows a prompt preview for a recommended item. Input order is used as the learner's sequence when there is no `order_id` or `timestamp`; if either exists, rows are sorted by it within learner. ASSISTments exports often need column-name mapping before upload. EdNet KT1 raw files need preprocessing into the required columns, including a reliable correctness field.
+Optional columns:
+- `timestamp` or `order_id`: sorts each learner's sequence chronologically.
+- `question_difficulty`: if provided on a 400-point Elo scale (e.g., `700–1450`), converted to the model's absolute logit scale via `(difficulty - 1000) / (400 / ln(10))` and clamped to `[-6.0, 6.0]` to seed item difficulty priors (values already within `[-6.0, 6.0]` are kept on the logit scale).
+- `question_text`: shows a prompt preview for a recommended item (not graded).
+- `learner_profile`, `response_time_sec`: preserved as optional metadata only; never used as prediction inputs in held-out evaluation to avoid label leakage.
+
+If a local `data/student_interactions.csv` file is present, ApexEye loads it by default (note that `data/*.csv` is gitignored so private learner data is never committed; on hosted deployments without it, upload your CSV via the sidebar or explore the built-in generated demo). CSVs without `question_text` display question IDs and explicitly note that prompts are not included.
 
 The loader caps data at 75,000 rows to keep the hosted demo responsive. Evaluation uses an 80/20 student-level split and steps sequentially through each held-out learner's interactions, comparing Multi-Skill Elo KT against both a Static Topic Baseline and an Adaptive Topic Baseline that updates from the same observed responses. Results are broken down overall and by attempt range (`Attempt 1` cold-start through `Attempts 16+`) to separate initial prior accuracy from sequence adaptation. All metrics (ROC-AUC, accuracy, Brier score, and calibration curves) measure next-answer prediction and probability calibration, not causal learning gains.
 

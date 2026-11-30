@@ -14,7 +14,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.data_loader import inspect_data_quality, load_interactions, split_by_student
+from src.data_loader import DEFAULT_LOCAL_CSV, inspect_data_quality, load_interactions, split_by_student
 from src.doc_practice import (
     build_practice_model,
     check_objective_answer,
@@ -554,6 +554,8 @@ def main() -> None:
 
     if interaction_bytes:
         st.info(f"Using uploaded interaction data · {row_count:,} valid rows · 80/20 student-level split")
+    elif DEFAULT_LOCAL_CSV.exists():
+        st.info(f"Using local dataset (`data/student_interactions.csv`) · {row_count:,} valid rows · 80/20 student-level split")
     else:
         st.info(f"Using generated demo data · {row_count:,} interactions. This is not real learner evidence.")
 

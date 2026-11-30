@@ -9,6 +9,8 @@ import pandas as pd
 
 STANDARD_COLUMNS = ["user_id", "problem_id", "skill_id", "correct"]
 MAX_ROWS = 75000
+DEFAULT_LOCAL_CSV = Path(__file__).resolve().parent.parent / "data" / "student_interactions.csv"
+ELO_400_SCALE = 400.0 / float(np.log(10.0))
 SYNTHETIC_TOPICS = [
     "Algebra",
     "Probability & Statistics",
@@ -64,19 +66,36 @@ def generate_synthetic_data(
     return pd.DataFrame(rows, columns=STANDARD_COLUMNS)
 
 
+def convert_elo_difficulty_to_logit(series: pd.Series) -> pd.Series:
+    """Convert 400-point Elo item difficulties (centered at 1000) to the model's logit scale.
+
+    For datasets using standard 400-point Elo ratings (e.g., 700-1450), converts via:
+        beta = (difficulty - 1000.0) / (400.0 / ln(10))
+    If all non-null values already fall within [-6.0, 6.0], treats them as logit-scale.
+    """
+    numeric = pd.to_numeric(series, errors="coerce")
+    valid = numeric.dropna()
+    if valid.empty:
+        return pd.Series(np.nan, index=series.index, dtype=float)
+    if valid.abs().max() <= 6.0:
+        return numeric.clip(-6.0, 6.0).astype(float)
+    converted = (numeric - 1000.0) / ELO_400_SCALE
+    return converted.clip(-6.0, 6.0).astype(float)
+
+
 def _validate_schema(df: pd.DataFrame) -> tuple[str, str, str, str, str | None]:
     """Validate required interaction columns and resolve standard column mappings."""
     if len(df.columns) == 0:
         raise ValueError(
             "The CSV file has no header columns. Expected columns for learner ID "
             "(`user_id` or `student_id`), item ID (`problem_id` or `question_id`), "
-            "skill/topic (`skill_id`, `skill_name`, or `tags`), and correctness (`correct`)."
+            "skill/topic (`skill_id`, `topic`, `skill_name`, or `tags`), and correctness (`correct`)."
         )
 
     cols = set(df.columns)
     user_col = next((c for c in ("user_id", "student_id") if c in cols), None)
     item_col = next((c for c in ("problem_id", "question_id") if c in cols), None)
-    skill_col = next((c for c in ("skill_id", "tags", "skill_name") if c in cols), None)
+    skill_col = next((c for c in ("skill_id", "topic", "tags", "skill_name") if c in cols), None)
     correct_col = "correct" if "correct" in cols else None
     order_col = next((c for c in ("order_id", "timestamp") if c in cols), None)
 
@@ -88,7 +107,7 @@ def _validate_schema(df: pd.DataFrame) -> tuple[str, str, str, str, str | None]:
     if item_col is None:
         missing.append("item ID (`problem_id` or `question_id`)")
     if skill_col is None:
-        missing.append("skill/topic (`skill_id`, `skill_name`, or `tags`)")
+        missing.append("skill/topic (`skill_id`, `topic`, `skill_name`, or `tags`)")
     if correct_col is None:
         missing.append("correctness (`correct`)")
 
@@ -116,13 +135,25 @@ def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     if skill_col == "skill_id" and "skill_name" in cols:
         skill_series = df["skill_name"].fillna(df["skill_id"])
 
+    if order_col == "timestamp":
+        numeric_ts = pd.to_numeric(df["timestamp"], errors="coerce")
+        if numeric_ts.notna().all():
+            order_series = numeric_ts
+        else:
+            parsed_ts = pd.to_datetime(df["timestamp"], errors="coerce")
+            order_series = parsed_ts.fillna(pd.Timestamp.min)
+    elif order_col is not None:
+        order_series = df[order_col]
+    else:
+        order_series = np.arange(len(df))
+
     out = pd.DataFrame(
         {
             "user_id": df[user_col],
             "problem_id": df[item_col],
             "skill_id": skill_series,
             "correct": df[correct_col],
-            "_order": df[order_col] if order_col else np.arange(len(df)),
+            "_order": order_series,
         }
     )
 
@@ -145,6 +176,16 @@ def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
     if text_col:
         out["question_text"] = df.loc[out.index, text_col].fillna("").astype(str)
+    if "question_difficulty" in cols:
+        out["item_difficulty_prior"] = convert_elo_difficulty_to_logit(
+            df.loc[out.index, "question_difficulty"]
+        )
+    if "learner_profile" in cols:
+        out["learner_profile"] = df.loc[out.index, "learner_profile"].fillna("").astype(str)
+    if "response_time_sec" in cols:
+        out["response_time_sec"] = pd.to_numeric(
+            df.loc[out.index, "response_time_sec"], errors="coerce"
+        )
 
     out = out.sort_values(["user_id", "_order"], kind="mergesort").drop(columns=["_order"])
     if len(out) > MAX_ROWS:
@@ -153,13 +194,13 @@ def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def load_interactions(csv_path: str | Path | None = None) -> pd.DataFrame:
-    """Load interaction CSV or fall back to realistic synthetic data."""
+    """Load interaction CSV, local data/student_interactions.csv, or synthetic fallback."""
     if csv_path is None or str(csv_path).strip() == "":
+        if DEFAULT_LOCAL_CSV.exists():
+            df = pd.read_csv(DEFAULT_LOCAL_CSV, low_memory=False)
+            return _normalize_dataframe(df)
         return generate_synthetic_data()
-    if hasattr(csv_path, "read"):
-        df = pd.read_csv(csv_path, low_memory=False)
-    else:
-        df = pd.read_csv(csv_path, low_memory=False)
+    df = pd.read_csv(csv_path, low_memory=False)
     return _normalize_dataframe(df)
 
 

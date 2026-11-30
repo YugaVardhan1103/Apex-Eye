@@ -119,10 +119,16 @@ class MultiSkillElo:
         self.item_skills.clear()
         self.topic_items.clear()
 
+        has_diff_prior = "item_difficulty_prior" in train_df.columns
         for row in train_df.itertuples(index=False):
+            problem_id = str(row.problem_id)
+            if has_diff_prior and problem_id not in self.item_difficulties:
+                raw_prior = getattr(row, "item_difficulty_prior", float("nan"))
+                if raw_prior is not None and not np.isnan(float(raw_prior)):
+                    self.item_difficulties[problem_id] = float(np.clip(float(raw_prior), -6.0, 6.0))
             self.update(
                 user_id=str(row.user_id),
-                problem_id=str(row.problem_id),
+                problem_id=problem_id,
                 skill_id=str(row.skill_id),
                 correct=int(row.correct),
             )
