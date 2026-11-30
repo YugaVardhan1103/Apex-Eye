@@ -15,6 +15,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.data_loader import inspect_data_quality, load_interactions, split_by_student
+from src.doc_preview import extract_document_preview
 from src.model import MultiSkillElo
 from src.recommender import recommend_next_question
 
@@ -38,6 +39,47 @@ def load_and_train(
     topics = sorted(model.topic_items.keys())
     has_question_text = "question_text" in df.columns and df["question_text"].str.strip().ne("").any()
     return model, eval_results, topics, len(df), bool(has_question_text), quality_report
+
+
+@st.cache_data(show_spinner="Extracting document preview…")
+def parse_uploaded_file(filename: str, data_bytes: bytes) -> dict[str, object]:
+    return extract_document_preview(filename, data_bytes)
+
+
+def _render_document_preview(doc_preview: dict[str, object]) -> None:
+    filename = str(doc_preview.get("filename", "uploaded_file"))
+    file_type = str(doc_preview.get("file_type", "FILE"))
+    status = str(doc_preview.get("status", "ok"))
+    message = str(doc_preview.get("message", ""))
+    interaction_note = str(doc_preview.get("interaction_note", ""))
+    sections = doc_preview.get("sections", [])
+    preview_df = doc_preview.get("preview_df")
+
+    with st.expander(f"Document preview — {filename} ({file_type})", expanded=True):
+        st.caption(
+            "Read-only document preview. The recommender has not generated or graded questions "
+            "from this file; the built-in demo model remains active below."
+        )
+        if status == "error":
+            st.error(message)
+        elif status == "warning":
+            st.warning(message)
+        elif message:
+            st.info(message)
+
+        if interaction_note:
+            st.caption(f"Schema check (not used as interaction history): {interaction_note}")
+
+        if isinstance(preview_df, pd.DataFrame):
+            if preview_df.empty:
+                st.caption("The CSV has headers but 0 data rows.")
+            else:
+                st.dataframe(preview_df, width="stretch", hide_index=True)
+
+        if isinstance(sections, list) and sections:
+            for label, content in sections:
+                st.markdown(f"**{label}**")
+                st.text(str(content))
 
 
 def _init_session(model: MultiSkillElo, persona_name: str = "New Student") -> None:
@@ -193,33 +235,41 @@ def main() -> None:
     st.caption("Personalized practice using topic-level Elo knowledge tracing")
 
     with st.sidebar:
-        st.header("Demo data")
-        interaction_file = st.file_uploader(
-            "Upload interaction CSV (optional)", type=["csv"],
-            help="Use columns user_id, problem_id, skill_id, correct. question_text is optional.",
+        st.header("Data & Document Upload")
+        uploaded_file = st.file_uploader(
+            "Upload CSV, PDF, Word, or PowerPoint (optional)",
+            type=["csv", "pdf", "pptx", "docx", "ppt", "doc"],
+            help=(
+                "Interaction CSVs (user_id, problem_id, skill_id, correct) train the model. "
+                "Other CSVs, PDF, .docx, and .pptx files open as a read-only document preview while keeping the demo model active."
+            ),
         )
-        data_bytes = interaction_file.getvalue() if interaction_file else None
-        dataset_key = hashlib.sha256(data_bytes).hexdigest() if data_bytes is not None else "demo"
+        raw_bytes = uploaded_file.getvalue() if uploaded_file else None
+        doc_preview = (
+            parse_uploaded_file(uploaded_file.name, raw_bytes)
+            if uploaded_file is not None and raw_bytes is not None
+            else None
+        )
+        interaction_bytes = (
+            raw_bytes
+            if doc_preview is not None and bool(doc_preview.get("is_interaction_csv"))
+            else None
+        )
+        dataset_key = hashlib.sha256(interaction_bytes).hexdigest() if interaction_bytes is not None else "demo"
         if st.button("Reload model", width="stretch"):
             load_and_train.clear()
             st.session_state.pop("active_dataset_key", None)
             st.rerun()
 
-    try:
-        model, eval_results, topics, row_count, has_question_text, quality_report = load_and_train(data_bytes)
-    except ValueError as exc:
-        st.error(f"Uploaded CSV validation failed: {exc}")
-        st.info("Fix the CSV columns or remove the uploaded file in the sidebar to return to generated demo data.")
-        return
-    except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as exc:
-        st.error(f"Could not parse the uploaded CSV file: {exc}")
-        st.info("Ensure the file is a valid UTF-8 CSV or remove it in the sidebar to return to generated demo data.")
-        return
+    model, eval_results, topics, row_count, has_question_text, quality_report = load_and_train(interaction_bytes)
 
-    if data_bytes:
+    if interaction_bytes:
         st.info(f"Using uploaded interaction data · {row_count:,} valid rows · 80/20 student-level split")
     else:
         st.info(f"Using generated demo data · {row_count:,} interactions. This is not real learner evidence.")
+
+    if doc_preview is not None and not bool(doc_preview.get("is_interaction_csv")):
+        _render_document_preview(doc_preview)
 
     quality_warnings = quality_report.get("warnings")
     if isinstance(quality_warnings, list):
@@ -286,8 +336,8 @@ def main() -> None:
 
         st.success(str(rec.get("explanation", "")))
 
-        if has_question_text and data_bytes:
-            uploaded_df = load_interactions(BytesIO(data_bytes))
+        if has_question_text and interaction_bytes:
+            uploaded_df = load_interactions(BytesIO(interaction_bytes))
             matching = uploaded_df.loc[uploaded_df["problem_id"] == problem_id_str, "question_text"]
             question_text = matching.iloc[0] if not matching.empty else ""
             if question_text.strip():

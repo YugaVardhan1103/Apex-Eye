@@ -23,6 +23,18 @@ Without an uploaded file, the app uses generated demo interactions. This is usef
 
 For reproducible evaluation, commit a small, licensed dataset subset under a project data directory or upload a CSV in the app. Do not commit private student data. The hosted uploader is session-scoped and uploaded data is used in memory.
 
+## Supported uploads & limitations
+
+The sidebar uploader accepts:
+- **Interaction CSV (`.csv`)** with `user_id` (or `student_id`), `problem_id` (or `question_id`), `skill_id` (or `skill_name` / `tags`), and `correct` — used to train and evaluate the Multi-Skill Elo model.
+- **General CSV (`.csv`)** without interaction columns — previewed as a read-only table while the built-in demo model remains active.
+- **PDF (`.pdf`)** — extracts text page by page into a read-only **Document preview**. Encrypted or scanned/image-only PDFs without embedded text cannot be extracted.
+- **Word (`.docx`)** — extracts paragraph text into a read-only **Document preview**.
+- **PowerPoint (`.pptx`)** — extracts slide text into a read-only **Document preview**.
+- **Legacy Office (`.doc`, `.ppt`)** — accepted as uploads with a notice explaining that they must be converted to `.docx` or `.pptx` before text can be extracted.
+
+Uploaded documents and non-interaction CSVs are shown strictly as read-only previews: ApexEye does not generate questions, grade answers, or invent learner outcomes from document contents.
+
 ## Interaction CSV format
 
 Required columns:

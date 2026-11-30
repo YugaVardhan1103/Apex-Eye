@@ -3,3 +3,6 @@ numpy>=1.26.0
 scikit-learn>=1.4.0
 streamlit>=1.32.0
 plotly>=5.20.0
+pypdf>=4.0.0
+python-docx>=1.1.0
+python-pptx>=0.6.23
