@@ -14,7 +14,14 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.data_loader import get_builtin_dataset_path, inspect_data_quality, load_interactions, split_by_student
+from src.data_loader import (
+    align_interactions_to_question_bank,
+    get_builtin_dataset_path,
+    inspect_data_quality,
+    load_interactions,
+    load_question_bank,
+    split_by_student,
+)
 from src.doc_practice import (
     build_practice_model,
     check_objective_answer,
@@ -37,15 +44,25 @@ PERSONA_RATINGS = {
 @st.cache_resource(show_spinner="Preparing learner model…")
 def load_and_train(
     data_bytes: bytes | None = None,
-) -> tuple[MultiSkillElo, dict[str, object], list[str], int, bool, dict[str, object]]:
+    topic_mapping_items: tuple[tuple[str, str], ...] = (),
+) -> tuple[MultiSkillElo, dict[str, object], list[str], int, bool, dict[str, object], dict[str, object]]:
     df = load_interactions(BytesIO(data_bytes)) if data_bytes else load_interactions()
+    qb_df = load_question_bank()
+    alignment_report: dict[str, object] = {}
+    if qb_df is not None:
+        df, alignment_report = align_interactions_to_question_bank(df, qb_df, dict(topic_mapping_items))
+        topics = [str(t) for t in alignment_report.get("canonical_topics", [])]  # type: ignore[union-attr]
+    else:
+        topics = []
+
     quality_report = inspect_data_quality(df)
     train_df, test_df = split_by_student(df, test_size=0.2, seed=42)
     model = MultiSkillElo(k_student=0.40, k_item=0.15).fit(train_df)
+    if not topics:
+        topics = sorted(model.topic_items.keys())
     eval_results = model.evaluate(test_df, n_bins=10)
-    topics = sorted(model.topic_items.keys())
     has_question_text = "question_text" in df.columns and df["question_text"].str.strip().ne("").any()
-    return model, eval_results, topics, len(df), bool(has_question_text), quality_report
+    return model, eval_results, topics, len(df), bool(has_question_text), quality_report, alignment_report
 
 
 @st.cache_data(show_spinner="Extracting document preview…")
@@ -571,8 +588,14 @@ def main() -> None:
             else None
         )
 
+    topic_mapping: dict[str, str] = st.session_state.setdefault("qb_topic_mapping", {})
+    mapping_items = tuple(sorted(topic_mapping.items()))
+    dataset_key = f"{dataset_key}:map={hashlib.sha256(str(mapping_items).encode('utf-8')).hexdigest()[:12]}"
+
     try:
-        model, eval_results, topics, row_count, has_question_text, quality_report = load_and_train(interaction_bytes)
+        model, eval_results, topics, row_count, has_question_text, quality_report, alignment_report = load_and_train(
+            interaction_bytes, mapping_items
+        )
     except ValueError as exc:
         st.error(f"Uploaded CSV validation failed: {exc}")
         st.info("Fix the CSV columns, upload a different CSV, or switch to **Built-in dataset** in the sidebar.")
@@ -589,6 +612,43 @@ def main() -> None:
         st.info(f"Using built-in dataset (`{builtin_path.name}`) · {row_count:,} valid rows · 80/20 student-level split")
     else:
         st.info(f"Using generated demo data · {row_count:,} interactions. This is not real learner evidence.")
+
+    unmatched_qids = alignment_report.get("unmatched_question_ids", [])
+    unmatched_topics = alignment_report.get("unmatched_raw_topics", [])
+    excluded_rows = int(alignment_report.get("excluded_rows", 0) or 0)  # type: ignore[arg-type]
+    if isinstance(unmatched_qids, list) and unmatched_qids:
+        sample_qids = ", ".join(str(q) for q in unmatched_qids[:5])
+        suffix = ", ..." if len(unmatched_qids) > 5 else ""
+        st.warning(
+            f"{len(unmatched_qids)} interaction question(s) did not match `questions_bank.csv` "
+            f"(e.g., {sample_qids}{suffix}). {excluded_rows:,} unmatched row(s) are currently excluded."
+        )
+        if isinstance(unmatched_topics, list) and unmatched_topics:
+            with st.expander("Map unmatched interaction topics to canonical question bank topics", expanded=True):
+                st.caption(
+                    "Unmatched questions are excluded by default rather than guessing. "
+                    "Map any unmatched topic below to a canonical topic from `questions_bank.csv`, or keep it excluded."
+                )
+                options = ["Exclude (do not use)", *topics]
+                updated_mapping = dict(topic_mapping)
+                changed = False
+                for raw_t in unmatched_topics:
+                    raw_t_str = str(raw_t)
+                    cur_val = updated_mapping.get(raw_t_str, "__EXCLUDE__")
+                    default_opt = cur_val if cur_val in topics else "Exclude (do not use)"
+                    chosen = st.selectbox(
+                        f"Unmatched topic `{raw_t_str}`",
+                        options,
+                        index=options.index(default_opt),
+                        key=f"qb_map_{raw_t_str}",
+                    )
+                    new_val = chosen if chosen in topics else "__EXCLUDE__"
+                    if updated_mapping.get(raw_t_str) != new_val:
+                        updated_mapping[raw_t_str] = new_val
+                        changed = True
+                if changed:
+                    st.session_state["qb_topic_mapping"] = updated_mapping
+                    st.rerun()
 
     if doc_preview is not None:
         _render_document_preview(doc_preview)
@@ -659,6 +719,11 @@ def main() -> None:
         st.subheader("Recommended Next Question")
         problem_id_str = str(rec.get("problem_id", "N/A"))
         can_answer = bool(problem_id_str) and problem_id_str != "N/A"
+        if not can_answer:
+            st.warning(
+                f"No usable questions are available for canonical topic '{selected_topic}' in the active dataset. "
+                "Recommendations are strictly restricted to the selected canonical topic."
+            )
         pred_success_pct = f"{float(rec.get('predicted_success', 0.0)) * 100:.1f}%" if can_answer else "N/A"
         mastery_pct_val = f"{float(rec.get('mastery_pct', model.get_mastery_pct(user_id, selected_topic))):.1f}%"
         diff_tier = str(rec.get("difficulty_tier", "N/A")).title()

@@ -11,6 +11,8 @@ STANDARD_COLUMNS = ["user_id", "problem_id", "skill_id", "correct"]
 MAX_ROWS = 75000
 DEFAULT_LOCAL_CSV = Path(__file__).resolve().parent.parent / "data" / "student_interactions.csv"
 DOWNLOADS_DEFAULT_CSV = Path("C:/Users/yugav/Downloads/student_interactions.csv")
+DEFAULT_LOCAL_QB = Path(__file__).resolve().parent.parent / "data" / "questions_bank.csv"
+DOWNLOADS_DEFAULT_QB = Path("C:/Users/yugav/Downloads/questions_bank.csv")
 ELO_400_SCALE = 400.0 / float(np.log(10.0))
 SYNTHETIC_TOPICS = [
     "Algebra",
@@ -201,6 +203,106 @@ def get_builtin_dataset_path() -> Path | None:
     if DOWNLOADS_DEFAULT_CSV.exists():
         return DOWNLOADS_DEFAULT_CSV
     return None
+
+
+def get_question_bank_path() -> Path | None:
+    """Return the path to questions_bank.csv if available locally."""
+    if DEFAULT_LOCAL_QB.exists():
+        return DEFAULT_LOCAL_QB
+    if DOWNLOADS_DEFAULT_QB.exists():
+        return DOWNLOADS_DEFAULT_QB
+    return None
+
+
+def load_question_bank() -> pd.DataFrame | None:
+    """Load the canonical question bank dataset if available."""
+    qb_path = get_question_bank_path()
+    if qb_path is None:
+        return None
+    qb = pd.read_csv(qb_path, low_memory=False)
+    qb = qb.rename(columns=lambda c: str(c).strip())
+    if not {"question_id", "topic"}.issubset(set(qb.columns)):
+        return None
+    qb = qb.dropna(subset=["question_id", "topic"]).copy()
+    qb["question_id"] = qb["question_id"].astype(str).str.strip()
+    qb["topic"] = qb["topic"].astype(str).str.strip()
+    qb = qb[(qb["question_id"] != "") & (qb["topic"] != "")].drop_duplicates(
+        subset=["question_id"], keep="first"
+    )
+    if "difficulty_rating" in qb.columns:
+        qb["item_difficulty_prior"] = convert_elo_difficulty_to_logit(qb["difficulty_rating"])
+    return qb.reset_index(drop=True)
+
+
+def align_interactions_to_question_bank(
+    df: pd.DataFrame,
+    qb_df: pd.DataFrame,
+    topic_mapping: dict[str, str] | None = None,
+) -> tuple[pd.DataFrame, dict[str, object]]:
+    """Align interaction rows to canonical question bank topics by question_id.
+
+    Matched rows always adopt the question bank's canonical topic. Unmatched
+    questions are either mapped via ``topic_mapping`` (when explicitly mapped to
+    a canonical topic) or excluded rather than guessing.
+    """
+    canonical_topics = sorted(qb_df["topic"].unique().tolist())
+    canonical_set = set(canonical_topics)
+    qb_topic_map = dict(zip(qb_df["question_id"], qb_df["topic"]))
+    qb_diff_map = (
+        dict(zip(qb_df["question_id"], qb_df["item_difficulty_prior"]))
+        if "item_difficulty_prior" in qb_df.columns
+        else {}
+    )
+
+    mapping = topic_mapping or {}
+    is_matched = df["problem_id"].isin(qb_topic_map)
+    matched_count = int(is_matched.sum())
+
+    unmatched_df = df[~is_matched]
+    unmatched_question_ids = sorted(unmatched_df["problem_id"].unique().tolist())
+    unmatched_raw_topics = sorted(unmatched_df["skill_id"].unique().tolist())
+
+    keep_indices: list[int] = []
+    aligned_skills: dict[int, str] = {}
+    unmapped_topics_set: set[str] = set()
+    excluded_rows = 0
+
+    for idx, row in df.iterrows():
+        row_idx = int(idx)  # type: ignore[arg-type]
+        qid = str(row["problem_id"])
+        raw_topic = str(row["skill_id"])
+        if qid in qb_topic_map:
+            keep_indices.append(row_idx)
+            aligned_skills[row_idx] = str(qb_topic_map[qid])
+        else:
+            mapped = mapping.get(raw_topic)
+            if mapped and mapped in canonical_set:
+                keep_indices.append(row_idx)
+                aligned_skills[row_idx] = mapped
+            else:
+                excluded_rows += 1
+                if mapped != "__EXCLUDE__":
+                    unmapped_topics_set.add(raw_topic)
+
+    aligned_df = df.loc[keep_indices].copy().reset_index(drop=True)
+    if not aligned_df.empty:
+        aligned_df["skill_id"] = [aligned_skills[i] for i in keep_indices]
+        if qb_diff_map:
+            qb_priors = aligned_df["problem_id"].map(qb_diff_map)
+            if "item_difficulty_prior" in aligned_df.columns:
+                aligned_df["item_difficulty_prior"] = aligned_df["item_difficulty_prior"].fillna(qb_priors)
+            else:
+                aligned_df["item_difficulty_prior"] = qb_priors
+
+    report: dict[str, object] = {
+        "canonical_topics": canonical_topics,
+        "matched_rows": matched_count,
+        "unmatched_question_ids": unmatched_question_ids,
+        "unmatched_raw_topics": unmatched_raw_topics,
+        "excluded_rows": excluded_rows,
+        "unmapped_topics": sorted(unmapped_topics_set),
+    }
+    return aligned_df, report
 
 
 def load_interactions(csv_path: str | Path | None = None) -> pd.DataFrame:
