@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.streamlit/
+data/*.csv
+data/*.parquet
+*.log
+.DS_Store
+.vscode/
+.idea/
