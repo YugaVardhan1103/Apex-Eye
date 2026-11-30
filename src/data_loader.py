@@ -1,4 +1,4 @@
-"""Dataset loaders for ASSISTments 2009-2010, EdNet KT1, and synthetic fallback."""
+"""Data loading, normalization, synthetic fallback, and student-level splitting."""
 
 from __future__ import annotations
 
@@ -7,113 +7,142 @@ import numpy as np
 import pandas as pd
 
 
-REQUIRED_COLUMNS = ["student_id", "question_id", "skills", "correct", "timestamp"]
+STANDARD_COLUMNS = ["user_id", "problem_id", "skill_id", "correct"]
+MAX_ROWS = 75000
+SYNTHETIC_TOPICS = [
+    "Algebra",
+    "Probability & Statistics",
+    "Algorithms & Complexity",
+    "Data Structures",
+]
 
 
 def generate_synthetic_data(
-    n_students: int = 80,
-    n_questions: int = 120,
-    n_skills: int = 6,
-    interactions_per_student: int = 40,
+    n_students: int = 250,
+    items_per_topic: int = 25,
+    min_interactions: int = 24,
+    max_interactions: int = 44,
     seed: int = 42,
 ) -> pd.DataFrame:
-    """Generate a synthetic student-question interaction dataset."""
+    """Generate synthetic student-item interactions across 4 math/CS topics."""
     rng = np.random.default_rng(seed)
-    skill_names = [f"skill_{i + 1}" for i in range(n_skills)]
 
-    question_skills = {}
-    question_diff = {}
-    for q_idx in range(n_questions):
-        q_id = f"Q{q_idx + 1:03d}"
-        k = int(rng.choice([1, 2], p=[0.65, 0.35]))
-        chosen = rng.choice(skill_names, size=k, replace=False).tolist()
-        question_skills[q_id] = chosen
-        question_diff[q_id] = float(rng.normal(0.0, 1.0))
+    catalog: list[tuple[str, str, float]] = []
+    for t_idx, topic in enumerate(SYNTHETIC_TOPICS):
+        difficulties = np.linspace(-1.6, 1.6, items_per_topic) + rng.normal(0.0, 0.2, items_per_topic)
+        for i_idx, diff in enumerate(difficulties):
+            problem_id = f"Q_{t_idx + 1}_{i_idx + 1:02d}"
+            catalog.append((problem_id, topic, float(diff)))
 
-    rows = []
+    rows: list[dict[str, object]] = []
     for s_idx in range(n_students):
-        s_id = f"S{s_idx + 1:03d}"
-        mastery = {sk: float(rng.normal(0.0, 0.9)) for sk in skill_names}
-        q_choices = rng.choice(list(question_skills.keys()), size=interactions_per_student, replace=False)
+        user_id = f"STU_{s_idx + 1:04d}"
+        base_ability = float(rng.normal(0.0, 0.9))
+        abilities = {
+            topic: base_ability + float(rng.normal(0.0, 0.45))
+            for topic in SYNTHETIC_TOPICS
+        }
+        n_steps = int(rng.integers(min_interactions, max_interactions + 1))
+        chosen_indices = rng.choice(len(catalog), size=min(n_steps, len(catalog)), replace=False)
 
-        for step, q_id in enumerate(q_choices):
-            skills = question_skills[q_id]
-            avg_mastery = float(np.mean([mastery[sk] for sk in skills]))
-            logit = avg_mastery - question_diff[q_id]
+        for idx in chosen_indices:
+            problem_id, skill_id, beta = catalog[int(idx)]
+            theta = abilities[skill_id]
+            logit = float(np.clip(theta - beta, -20.0, 20.0))
             prob = 1.0 / (1.0 + np.exp(-logit))
             correct = int(rng.random() < prob)
-
             rows.append(
                 {
-                    "student_id": s_id,
-                    "question_id": q_id,
-                    "skills": "|".join(skills),
+                    "user_id": user_id,
+                    "problem_id": problem_id,
+                    "skill_id": skill_id,
                     "correct": correct,
-                    "timestamp": step,
                 }
             )
+            abilities[skill_id] += 0.06 if correct else 0.015
 
-            for sk in skills:
-                mastery[sk] += 0.08 if correct else 0.02
-
-    return pd.DataFrame(rows, columns=REQUIRED_COLUMNS)
+    return pd.DataFrame(rows, columns=STANDARD_COLUMNS)
 
 
-def load_assistments(path: str | Path) -> pd.DataFrame:
-    """Load and normalize ASSISTments 2009-2010 CSV data."""
-    df = pd.read_csv(path, low_memory=False)
-    df = df.dropna(subset=["user_id", "problem_id", "correct"])
+def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalize ASSISTments 2009-2010 or EdNet KT1 DataFrames to standard columns."""
+    cols = set(df.columns)
 
-    skill_col = "skill_name" if "skill_name" in df.columns else "skill_id"
-    if skill_col in df.columns:
-        skills = df[skill_col].fillna("general").astype(str)
+    if {"user_id", "problem_id", "skill_id", "correct"}.issubset(cols):
+        skill_series = df["skill_id"]
+        if "skill_name" in cols:
+            skill_series = df["skill_name"].fillna(df["skill_id"])
+        order_col = "order_id" if "order_id" in cols else ("timestamp" if "timestamp" in cols else None)
+        out = pd.DataFrame(
+            {
+                "user_id": df["user_id"],
+                "problem_id": df["problem_id"],
+                "skill_id": skill_series,
+                "correct": df["correct"],
+                "_order": df[order_col] if order_col else np.arange(len(df)),
+            }
+        )
+    elif {"question_id", "correct"}.issubset(cols):
+        user_col = "user_id" if "user_id" in cols else ("student_id" if "student_id" in cols else None)
+        skill_col = "tags" if "tags" in cols else ("skill_id" if "skill_id" in cols else None)
+        order_col = "timestamp" if "timestamp" in cols else None
+        out = pd.DataFrame(
+            {
+                "user_id": df[user_col] if user_col else "ednet_user_1",
+                "problem_id": df["question_id"],
+                "skill_id": df[skill_col] if skill_col else np.nan,
+                "correct": df["correct"],
+                "_order": df[order_col] if order_col else np.arange(len(df)),
+            }
+        )
     else:
-        skills = pd.Series(["general"] * len(df), index=df.index)
+        raise ValueError(
+            "Unsupported CSV schema. Expected ASSISTments (user_id, problem_id, skill_id, correct) "
+            "or EdNet KT1 (question_id, tags/skill_id, correct)."
+        )
 
-    order_col = "order_id" if "order_id" in df.columns else None
-    timestamps = df[order_col] if order_col else np.arange(len(df))
+    out = out.dropna(subset=["user_id", "problem_id", "skill_id", "correct"]).copy()
+    out["skill_id"] = out["skill_id"].astype(str).str.strip()
+    out = out[out["skill_id"] != ""]
+    out["correct"] = pd.to_numeric(out["correct"], errors="coerce")
+    out = out.dropna(subset=["correct"])
+    out["correct"] = (out["correct"] >= 0.5).astype(int)
+    out["user_id"] = out["user_id"].astype(str)
+    out["problem_id"] = out["problem_id"].astype(str)
 
-    normalized = pd.DataFrame(
-        {
-            "student_id": df["user_id"].astype(str),
-            "question_id": df["problem_id"].astype(str),
-            "skills": skills,
-            "correct": df["correct"].astype(int).clip(0, 1),
-            "timestamp": timestamps,
-        }
-    )
-    return normalized.sort_values(["student_id", "timestamp"]).reset_index(drop=True)
-
-
-def load_ednet_kt1(path: str | Path) -> pd.DataFrame:
-    """Load and normalize EdNet KT1 CSV data."""
-    df = pd.read_csv(path, low_memory=False)
-    required = {"question_id", "correct"}
-    if not required.issubset(df.columns):
-        raise ValueError(f"EdNet KT1 CSV must contain columns: {sorted(required)}")
-
-    student_col = "student_id" if "student_id" in df.columns else "user_id"
-    students = df[student_col].astype(str) if student_col in df.columns else "ednet_user"
-    skills = df["tags"].fillna("general").astype(str) if "tags" in df.columns else "general"
-    timestamps = df["timestamp"] if "timestamp" in df.columns else np.arange(len(df))
-
-    normalized = pd.DataFrame(
-        {
-            "student_id": students,
-            "question_id": df["question_id"].astype(str),
-            "skills": skills,
-            "correct": df["correct"].astype(int).clip(0, 1),
-            "timestamp": timestamps,
-        }
-    )
-    return normalized.sort_values(["student_id", "timestamp"]).reset_index(drop=True)
+    out = out.sort_values(["user_id", "_order"], kind="mergesort").drop(columns=["_order"])
+    if len(out) > MAX_ROWS:
+        out = out.iloc[:MAX_ROWS].copy()
+    return out.reset_index(drop=True)
 
 
-def load_dataset(source: str = "synthetic", path: str | Path | None = None) -> pd.DataFrame:
-    """Load a supported dataset or fall back to synthetic data."""
-    source_key = source.strip().lower()
-    if source_key == "assistments" and path is not None:
-        return load_assistments(path)
-    if source_key == "ednet" and path is not None:
-        return load_ednet_kt1(path)
-    return generate_synthetic_data()
+def load_interactions(csv_path: str | Path | None = None) -> pd.DataFrame:
+    """Load interaction CSV or fall back to realistic synthetic data."""
+    if csv_path is None or str(csv_path).strip() == "":
+        return generate_synthetic_data()
+    df = pd.read_csv(csv_path, low_memory=False)
+    return _normalize_dataframe(df)
+
+
+def split_by_student(
+    df: pd.DataFrame,
+    test_size: float = 0.2,
+    seed: int = 42,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Perform a strict student-level train/test split by user_id."""
+    unique_users = df["user_id"].unique()
+    if len(unique_users) < 2:
+        return df.copy(), df.iloc[0:0].copy()
+
+    rng = np.random.default_rng(seed)
+    shuffled = np.asarray(unique_users, dtype=object).copy()
+    rng.shuffle(shuffled)
+
+    n_test = max(1, int(round(len(shuffled) * test_size)))
+    n_test = min(n_test, len(shuffled) - 1)
+    test_users = set(shuffled[:n_test])
+
+    is_test = df["user_id"].isin(test_users)
+    train_df = df[~is_test].reset_index(drop=True)
+    test_df = df[is_test].reset_index(drop=True)
+    return train_df, test_df
