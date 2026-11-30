@@ -548,20 +548,28 @@ def main() -> None:
             key="data_source_choice",
         )
         interaction_bytes: bytes | None = None
+        raw_doc_bytes: bytes | None = None
+        doc_preview: dict[str, object] | None = None
+
         if data_source == "My own dataset":
-            custom_csv_file = st.file_uploader(
-                "Upload your interaction CSV",
-                type=["csv"],
-                key="custom_csv_uploader",
+            uploaded_file = st.file_uploader(
+                "Upload CSV, PDF, Word, or PowerPoint",
+                type=["csv", "pdf", "pptx", "docx", "ppt", "doc"],
+                key="custom_file_uploader",
                 help=(
-                    "Required roles: learner ID (user_id/student_id), item ID (problem_id/question_id), "
-                    "skill/topic (skill_id/topic/skill_name/tags), and correctness (correct)."
+                    "Interaction CSVs (user_id/student_id, problem_id/question_id, skill_id/topic, correct) train the model. "
+                    "PDF, Word (.docx), and PowerPoint (.pptx) files open as an editable Document Practice bank while keeping the built-in dataset active."
                 ),
             )
-            if custom_csv_file is not None:
-                interaction_bytes = custom_csv_file.getvalue()
+            if uploaded_file is not None:
+                raw_bytes = uploaded_file.getvalue()
+                if Path(uploaded_file.name).suffix.lower() == ".csv":
+                    interaction_bytes = raw_bytes
+                else:
+                    raw_doc_bytes = raw_bytes
+                    doc_preview = parse_uploaded_file(uploaded_file.name, raw_bytes)
             else:
-                st.caption("No custom CSV uploaded yet — using the built-in dataset until you upload one.")
+                st.caption("No file uploaded yet — using the built-in dataset until you upload one.")
 
         dataset_key = (
             f"custom:{hashlib.sha256(interaction_bytes).hexdigest()}"
@@ -572,21 +580,6 @@ def main() -> None:
             load_and_train.clear()
             st.session_state.pop("active_dataset_key", None)
             st.rerun()
-
-        st.divider()
-        st.header("Document Practice")
-        doc_upload = st.file_uploader(
-            "Upload PDF, Word, or PowerPoint (optional)",
-            type=["pdf", "pptx", "docx", "ppt", "doc"],
-            key="doc_practice_uploader",
-            help="Extract text and build an editable practice question bank without changing your interaction dataset.",
-        )
-        raw_doc_bytes = doc_upload.getvalue() if doc_upload else None
-        doc_preview = (
-            parse_uploaded_file(doc_upload.name, raw_doc_bytes)
-            if doc_upload is not None and raw_doc_bytes is not None
-            else None
-        )
 
     topic_mapping: dict[str, str] = st.session_state.setdefault("qb_topic_mapping", {})
     mapping_items = tuple(sorted(topic_mapping.items()))
