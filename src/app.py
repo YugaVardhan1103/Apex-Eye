@@ -202,7 +202,7 @@ def _record_attempt(
             "Step": len(st.session_state["history"]) + 1,
             "Topic": topic,
             "Question ID": problem_id,
-            "Difficulty Tier": str(rec.get("difficulty_tier", "unknown")),
+            "Difficulty": str(rec.get("difficulty_tier", "medium")).title(),
             "Predicted Success": f"{float(rec.get('predicted_success', 0.0)) * 100:.1f}%",
             "Outcome": "Simulated: Correct" if correct == 1 else "Simulated: Wrong",
             "Estimated Mastery Change": f"{prior_mastery:.1f}% -> {new_mastery:.1f}%",
@@ -283,7 +283,7 @@ def _normalize_edited_questions(edited_df: pd.DataFrame) -> list[dict[str, objec
         except (TypeError, ValueError):
             beta = 0.0
         beta = round(max(-4.0, min(4.0, beta)), 2)
-        tier = "foundational" if beta <= -0.4 else ("medium-difficulty" if beta <= 0.45 else "hard")
+        tier = "easy" if beta <= -0.4 else ("medium" if beta <= 0.45 else "hard")
         cleaned.append(
             {
                 "question_id": qid,
@@ -321,7 +321,7 @@ def _record_doc_attempt(
             "Question ID": qid,
             "Source": str(question.get("source_ref", "")),
             "Topic": topic,
-            "Est. Difficulty": f"{float(question.get('estimated_difficulty', 0.0)):+.2f}",
+            "Est. Difficulty": str(question.get("difficulty_tier", "medium")).title(),
             "Check Method": method_label,
             "Outcome": "Correct" if correct == 1 else "Incorrect",
             "Estimated Mastery Change": f"{prior_mastery:.1f}% -> {new_mastery:.1f}%",
@@ -470,22 +470,20 @@ def _render_document_practice_tab(doc_preview: dict[str, object], raw_bytes: byt
         st.warning("No matching question found for this topic.")
         return
 
-    est_beta = float(current_q.get("estimated_difficulty", 0.0))
     est_mastery = float(rec.get("mastery_pct", doc_model.get_mastery_pct(doc_user_id, doc_topic)))
     pred_success = float(rec.get("predicted_success", 0.5)) * 100.0
-    diff_tier = str(rec.get("difficulty_tier", "medium-difficulty")).title()
-    conf = str(current_q.get("tag_confidence", "Low"))
+    diff_tier = str(rec.get("difficulty_tier", "medium")).title()
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Question", f"{rec_qid} ({current_q.get('source_ref', '')})")
     m2.metric("Predicted Success %", f"{pred_success:.1f}%")
     m3.metric("Estimated Topic Mastery %", f"{est_mastery:.1f}%")
-    m4.metric("Est. Difficulty", f"{diff_tier} ({est_beta:+.2f}, {conf} conf.)")
+    m4.metric("Est. Difficulty", diff_tier)
 
     st.info(
         f"**Why this question was selected:** For **{doc_topic}**, your current learner estimate is "
         f"**{est_mastery:.1f}%**. Question **{rec_qid}** (from **{current_q.get('source_ref', '')}**) has an "
-        f"**estimated** difficulty of **{est_beta:+.2f}** ({diff_tier.lower()}), giving a **{pred_success:.1f}%** "
+        f"**estimated** difficulty of **{diff_tier}**, giving a **{pred_success:.1f}%** "
         f"predicted success probability—the closest match to the **72%** optimal challenge zone."
     )
 

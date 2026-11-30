@@ -10,14 +10,14 @@ def _classify_difficulty_tier(beta: float, topic_betas: list[float]) -> str:
     if len(topic_betas) >= 3:
         q33, q67 = np.percentile(topic_betas, [33.3, 66.7])
         if beta <= q33:
-            return "foundational"
+            return "easy"
         if beta <= q67:
-            return "medium-difficulty"
+            return "medium"
         return "hard"
     if beta < -0.5:
-        return "foundational"
+        return "easy"
     if beta <= 0.5:
-        return "medium-difficulty"
+        return "medium"
     return "hard"
 
 
@@ -39,7 +39,7 @@ def recommend_next_question(
             "skill_id": skill_id,
             "predicted_success": 0.5,
             "mastery_pct": round(mastery_pct, 1),
-            "difficulty_tier": "medium-difficulty",
+            "difficulty_tier": "medium",
             "explanation": f"No candidate items are available for {skill_id}.",
         }
 

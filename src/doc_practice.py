@@ -196,9 +196,9 @@ def _infer_topic_and_difficulty(
 
     beta = round(max(-2.0, min(2.0, beta)), 2)
     if beta <= -0.4:
-        tier = "foundational"
+        tier = "easy"
     elif beta <= 0.45:
-        tier = "medium-difficulty"
+        tier = "medium"
     else:
         tier = "hard"
 
