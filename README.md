@@ -28,12 +28,15 @@ For reproducible evaluation, commit a small, licensed dataset subset under a pro
 The sidebar uploader accepts:
 - **Interaction CSV (`.csv`)** with `user_id` (or `student_id`), `problem_id` (or `question_id`), `skill_id` (or `skill_name` / `tags`), and `correct` — used to train and evaluate the Multi-Skill Elo model.
 - **General CSV (`.csv`)** without interaction columns — previewed as a read-only table while the built-in demo model remains active.
-- **PDF (`.pdf`)** — extracts text page by page into a read-only **Document preview**. Encrypted or scanned/image-only PDFs without embedded text cannot be extracted.
-- **Word (`.docx`)** — extracts paragraph text into a read-only **Document preview**.
-- **PowerPoint (`.pptx`)** — extracts slide text into a read-only **Document preview**.
+- **PDF (`.pdf`)** — extracts text page by page (`Page N`) for both **Document preview** and **Document Practice**. Scanned/image-only PDFs without embedded text require external OCR before questions can be detected; encrypted PDFs cannot be read.
+- **Word (`.docx`)** — extracts paragraph text (`Paragraph N`) for preview and question detection.
+- **PowerPoint (`.pptx`)** — extracts slide text (`Slide N`) for preview and question detection.
 - **Legacy Office (`.doc`, `.ppt`)** — accepted as uploads with a notice explaining that they must be converted to `.docx` or `.pptx` before text can be extracted.
 
-Uploaded documents and non-interaction CSVs are shown strictly as read-only previews: ApexEye does not generate questions, grade answers, or invent learner outcomes from document contents.
+### Document-to-Practice limitations
+- **Local heuristic parsing (no external API key):** Question detection, topic tagging, and difficulty estimates (`foundational`, `medium-difficulty`, `hard`) are computed locally from document content and structure. Difficulty values are heuristic estimates, not observed student performance, and can be edited before practice.
+- **Honest answer checking:** Objective multiple-choice and true/false items are auto-checked only when an explicit answer key is present in the document (or added by the user). Open-ended or unkeyed questions use learner self-marking (`Self-mark: Correct` / `Self-mark: Incorrect`) rather than unreliable free-text grading.
+- **Separate from validation:** Document practice updates a session-local learner estimate and is kept separate from held-out student validation metrics; it is not evidence of validated learning gains.
 
 ## Interaction CSV format
 

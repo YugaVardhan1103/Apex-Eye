@@ -15,6 +15,13 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.data_loader import inspect_data_quality, load_interactions, split_by_student
+from src.doc_practice import (
+    build_practice_model,
+    check_objective_answer,
+    detect_questions_from_units,
+    has_checkable_answer_key,
+    parse_choices,
+)
 from src.doc_preview import extract_document_preview
 from src.model import MultiSkillElo
 from src.recommender import recommend_next_question
@@ -229,6 +236,288 @@ def _render_prediction_curve(history: list[dict[str, object]]) -> go.Figure:
     return fig
 
 
+def _init_doc_practice_session(questions: list[dict[str, object]], persona_name: str = "New Student") -> None:
+    if persona_name not in PERSONA_RATINGS:
+        persona_name = "New Student"
+    doc_user_id = "DOC_PRACTICE_USER"
+    practice_model = build_practice_model(questions)
+    practice_model.initialize_student_profile(doc_user_id, PERSONA_RATINGS[persona_name])
+    st.session_state["doc_sim_user_id"] = doc_user_id
+    st.session_state["doc_persona"] = persona_name
+    st.session_state["doc_sim_model"] = practice_model
+    st.session_state["doc_attempted_ids"] = set()
+    st.session_state["doc_history"] = []
+    st.session_state["doc_last_feedback"] = None
+
+
+def _normalize_edited_questions(edited_df: pd.DataFrame) -> list[dict[str, object]]:
+    cleaned: list[dict[str, object]] = []
+    for idx, row in enumerate(edited_df.to_dict(orient="records"), start=1):
+        prompt = str(row.get("prompt", "") or "").strip()
+        if not prompt:
+            continue
+        qid = str(row.get("question_id", "") or "").strip() or f"DOC_Q{idx:02d}"
+        topic = str(row.get("topic", "") or "").strip() or "General"
+        q_type = str(row.get("question_type", "open_ended") or "open_ended").strip()
+        if q_type not in {"multiple_choice", "true_false", "open_ended"}:
+            q_type = "open_ended"
+        try:
+            beta = float(row.get("estimated_difficulty", 0.0) or 0.0)
+        except (TypeError, ValueError):
+            beta = 0.0
+        beta = round(max(-4.0, min(4.0, beta)), 2)
+        tier = "foundational" if beta <= -0.4 else ("medium-difficulty" if beta <= 0.45 else "hard")
+        cleaned.append(
+            {
+                "question_id": qid,
+                "source_ref": str(row.get("source_ref", "") or "Manual").strip() or "Manual",
+                "prompt": prompt,
+                "question_type": q_type,
+                "choices": str(row.get("choices", "") or "").strip(),
+                "answer_key": str(row.get("answer_key", "") or "").strip(),
+                "topic": topic,
+                "estimated_difficulty": beta,
+                "difficulty_tier": tier,
+                "tag_confidence": str(row.get("tag_confidence", "Manual") or "Manual").strip(),
+            }
+        )
+    return cleaned
+
+
+def _record_doc_attempt(
+    doc_model: MultiSkillElo,
+    doc_user_id: str,
+    topic: str,
+    question: dict[str, object],
+    rec: dict[str, object],
+    correct: int,
+    method_label: str,
+) -> None:
+    qid = str(question.get("question_id", ""))
+    prior_mastery = float(doc_model.get_mastery_pct(doc_user_id, topic))
+    doc_model.update(doc_user_id, qid, topic, correct)
+    new_mastery = float(doc_model.get_mastery_pct(doc_user_id, topic))
+    st.session_state["doc_attempted_ids"].add(qid)
+    st.session_state["doc_history"].append(
+        {
+            "Step": len(st.session_state["doc_history"]) + 1,
+            "Question ID": qid,
+            "Source": str(question.get("source_ref", "")),
+            "Topic": topic,
+            "Est. Difficulty": f"{float(question.get('estimated_difficulty', 0.0)):+.2f}",
+            "Check Method": method_label,
+            "Outcome": "Correct" if correct == 1 else "Incorrect",
+            "Estimated Mastery Change": f"{prior_mastery:.1f}% -> {new_mastery:.1f}%",
+        }
+    )
+
+
+def _render_document_practice_tab(doc_preview: dict[str, object], raw_bytes: bytes | None) -> None:
+    filename = str(doc_preview.get("filename", "document"))
+    status = str(doc_preview.get("status", "error"))
+    message = str(doc_preview.get("message", ""))
+    units = doc_preview.get("units", [])
+
+    st.subheader(f"Document-to-Practice Question Bank — {filename}")
+    st.caption(
+        "Practice results here reflect your session on document-derived questions and are kept separate "
+        "from held-out model validation metrics. Difficulty values are heuristic estimates based on "
+        "content and structure, not observed student performance, and do not prove learning gains."
+    )
+
+    if status == "error" or not isinstance(units, list) or len(units) == 0:
+        if status == "error":
+            st.error(message)
+        else:
+            st.warning(message or "No extractable text was available to detect questions.")
+        st.info(
+            "If this is a scanned PDF or legacy .doc/.ppt file, run OCR or convert to .docx/.pptx first. "
+            "The built-in demo simulator remains available in the next tab."
+        )
+        return
+
+    doc_key = hashlib.sha256(raw_bytes).hexdigest() if raw_bytes is not None else filename
+    if st.session_state.get("active_doc_key") != doc_key:
+        detected = detect_questions_from_units(units)
+        st.session_state["active_doc_key"] = doc_key
+        st.session_state["doc_questions"] = detected
+        _init_doc_practice_session(detected, str(st.session_state.get("doc_persona", "New Student")))
+
+    questions: list[dict[str, object]] = st.session_state.get("doc_questions", [])
+    with st.expander("1. Review, Edit, Add, or Remove Detected Questions", expanded=(len(questions) == 0)):
+        st.caption(
+            "Edit topics, estimated difficulties (logit scale -2.0 to +2.0), choices (separated by `|`), "
+            "or answer keys below. Leave `answer_key` blank for open-ended or unkeyed items to use self-marking."
+        )
+        bank_columns = [
+            "question_id",
+            "source_ref",
+            "topic",
+            "question_type",
+            "estimated_difficulty",
+            "tag_confidence",
+            "prompt",
+            "choices",
+            "answer_key",
+        ]
+        bank_df = (
+            pd.DataFrame(questions)[bank_columns]
+            if questions
+            else pd.DataFrame(columns=bank_columns)
+        )
+        edited_df = st.data_editor(
+            bank_df,
+            num_rows="dynamic",
+            width="stretch",
+            hide_index=True,
+            key=f"doc_bank_editor_{doc_key}",
+            column_config={
+                "question_type": st.column_config.SelectboxColumn(
+                    "question_type",
+                    options=["multiple_choice", "true_false", "open_ended"],
+                    required=True,
+                ),
+                "estimated_difficulty": st.column_config.NumberColumn(
+                    "estimated_difficulty",
+                    min_value=-4.0,
+                    max_value=4.0,
+                    step=0.1,
+                ),
+            },
+        )
+        if st.button("Apply Question Bank Changes & Restart Practice", key="doc_apply_bank", type="primary"):
+            updated_questions = _normalize_edited_questions(edited_df)
+            st.session_state["doc_questions"] = updated_questions
+            _init_doc_practice_session(updated_questions, str(st.session_state.get("doc_persona", "New Student")))
+            st.rerun()
+
+    questions = st.session_state.get("doc_questions", [])
+    if not questions:
+        st.warning(
+            "No questions were automatically detected in this document. "
+            "Expand section 1 above to add questions manually, or upload a document with numbered/question-mark prompts."
+        )
+        return
+
+    if "doc_sim_model" not in st.session_state:
+        _init_doc_practice_session(questions, str(st.session_state.get("doc_persona", "New Student")))
+
+    doc_model: MultiSkillElo = st.session_state["doc_sim_model"]
+    doc_user_id = str(st.session_state["doc_sim_user_id"])
+    doc_topics = sorted(doc_model.topic_items.keys())
+    if not doc_topics:
+        st.warning("Add at least one valid question with a topic to start adaptive practice.")
+        return
+
+    st.subheader("2. Adaptive Practice")
+    p1, p2, p3, p4, p5 = st.columns([1, 1, 1, 1, 2])
+    if p1.button("Fast Learner", key="doc_btn_fast", width="stretch"):
+        _init_doc_practice_session(questions, "Fast Learner")
+        st.rerun()
+    if p2.button("Struggling Learner", key="doc_btn_struggling", width="stretch"):
+        _init_doc_practice_session(questions, "Struggling Learner")
+        st.rerun()
+    if p3.button("New Student", key="doc_btn_new", width="stretch"):
+        _init_doc_practice_session(questions, "New Student")
+        st.rerun()
+    if p4.button("Reset Practice", key="doc_btn_reset", width="stretch"):
+        _init_doc_practice_session(questions, str(st.session_state.get("doc_persona", "New Student")))
+        st.rerun()
+    p5.info(
+        f"Persona: **{st.session_state['doc_persona']}** | Completed: **{len(st.session_state['doc_history'])}**"
+    )
+
+    if st.session_state.get("doc_last_feedback"):
+        fb_ok, fb_text = st.session_state["doc_last_feedback"]
+        if fb_ok:
+            st.success(fb_text)
+        else:
+            st.warning(fb_text)
+
+    doc_topic = st.selectbox("Practice Topic", doc_topics, key="doc_topic_select")
+    candidate_items = doc_model.topic_items.get(doc_topic, [])
+    rec = recommend_next_question(
+        model=doc_model,
+        user_id=doc_user_id,
+        skill_id=doc_topic,
+        candidate_items=candidate_items,
+        attempted_ids=st.session_state["doc_attempted_ids"],
+        target_prob=0.72,
+    )
+
+    rec_qid = str(rec.get("problem_id", "N/A"))
+    q_lookup = {str(q["question_id"]): q for q in questions}
+    current_q = q_lookup.get(rec_qid)
+
+    if current_q is None:
+        st.warning("No matching question found for this topic.")
+        return
+
+    est_beta = float(current_q.get("estimated_difficulty", 0.0))
+    est_mastery = float(rec.get("mastery_pct", doc_model.get_mastery_pct(doc_user_id, doc_topic)))
+    pred_success = float(rec.get("predicted_success", 0.5)) * 100.0
+    diff_tier = str(rec.get("difficulty_tier", "medium-difficulty")).title()
+    conf = str(current_q.get("tag_confidence", "Low"))
+
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Question", f"{rec_qid} ({current_q.get('source_ref', '')})")
+    m2.metric("Predicted Success %", f"{pred_success:.1f}%")
+    m3.metric("Estimated Topic Mastery %", f"{est_mastery:.1f}%")
+    m4.metric("Est. Difficulty", f"{diff_tier} ({est_beta:+.2f}, {conf} conf.)")
+
+    st.info(
+        f"**Why this question was selected:** For **{doc_topic}**, your current learner estimate is "
+        f"**{est_mastery:.1f}%**. Question **{rec_qid}** (from **{current_q.get('source_ref', '')}**) has an "
+        f"**estimated** difficulty of **{est_beta:+.2f}** ({diff_tier.lower()}), giving a **{pred_success:.1f}%** "
+        f"predicted success probability—the closest match to the **72%** optimal challenge zone."
+    )
+
+    st.markdown(f"### {current_q.get('prompt', '')}")
+
+    if has_checkable_answer_key(current_q):
+        q_type = str(current_q.get("question_type", "multiple_choice"))
+        choices = parse_choices(str(current_q.get("choices", "")), q_type)
+        selected = st.radio("Select your answer:", choices, key=f"doc_radio_{rec_qid}_{len(st.session_state['doc_history'])}")
+        if st.button("Check Answer & Continue", type="primary", key="doc_check_btn"):
+            correct_val, feedback_msg = check_objective_answer(current_q, str(selected))
+            st.session_state["doc_last_feedback"] = (correct_val == 1, f"{rec_qid}: {feedback_msg}")
+            _record_doc_attempt(doc_model, doc_user_id, doc_topic, current_q, rec, correct_val, "Answer key")
+            st.rerun()
+    else:
+        q_type = str(current_q.get("question_type", "open_ended"))
+        choices = parse_choices(str(current_q.get("choices", "")), q_type)
+        if choices:
+            st.markdown("\n".join(f"- {ch}" for ch in choices))
+        st.caption(
+            "No usable answer key was provided for this item (or it is open-ended, which this app does not auto-grade). "
+            "Use the optional scratchpad below and self-mark your result to update your topic estimate."
+        )
+        st.text_area(
+            "Optional response notes (not auto-graded)",
+            key=f"doc_notes_{rec_qid}_{len(st.session_state['doc_history'])}",
+            height=90,
+        )
+        b1, b2, _ = st.columns([1, 1, 2])
+        if b1.button("Self-mark: Correct", type="primary", key="doc_self_correct", width="stretch"):
+            st.session_state["doc_last_feedback"] = (True, f"{rec_qid}: Marked as Correct (self-marked).")
+            _record_doc_attempt(doc_model, doc_user_id, doc_topic, current_q, rec, 1, "Self-marked")
+            st.rerun()
+        if b2.button("Self-mark: Incorrect", key="doc_self_wrong", width="stretch"):
+            st.session_state["doc_last_feedback"] = (False, f"{rec_qid}: Marked as Incorrect (self-marked).")
+            _record_doc_attempt(doc_model, doc_user_id, doc_topic, current_q, rec, 0, "Self-marked")
+            st.rerun()
+
+    left_c, right_c = st.columns([1, 1])
+    with left_c:
+        st.plotly_chart(_render_mastery_chart(doc_model, doc_user_id, doc_topics), width="stretch")
+    with right_c:
+        st.markdown("**Document Practice History**")
+        if st.session_state["doc_history"]:
+            st.dataframe(pd.DataFrame(st.session_state["doc_history"]).iloc[::-1], width="stretch", hide_index=True)
+        else:
+            st.caption("No practice questions answered yet.")
+
+
 def main() -> None:
     st.set_page_config(page_title="ApexEye", layout="wide")
     st.title("ApexEye — Adaptive Mastery & Next-Question Recommender")
@@ -283,7 +572,20 @@ def main() -> None:
     base_model = model
     model = st.session_state["sim_model"]
 
-    tab1, tab2 = st.tabs(["Live Learner Simulator", "Validation & Calibration"])
+    has_document_upload = (
+        doc_preview is not None
+        and not bool(doc_preview.get("is_interaction_csv"))
+        and str(doc_preview.get("file_type", "")) in {"PDF", "DOCX", "PPTX", "DOC", "PPT"}
+    )
+
+    if has_document_upload and doc_preview is not None:
+        tab_doc, tab1, tab2 = st.tabs(
+            ["Document Practice", "Live Learner Simulator", "Validation & Calibration"]
+        )
+        with tab_doc:
+            _render_document_practice_tab(doc_preview, raw_bytes)
+    else:
+        tab1, tab2 = st.tabs(["Live Learner Simulator", "Validation & Calibration"])
 
     with tab1:
         st.subheader("Learner Persona Presets")
