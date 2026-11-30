@@ -14,7 +14,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.data_loader import DEFAULT_LOCAL_CSV, inspect_data_quality, load_interactions, split_by_student
+from src.data_loader import get_builtin_dataset_path, inspect_data_quality, load_interactions, split_by_student
 from src.doc_practice import (
     build_practice_model,
     check_objective_answer,
@@ -524,42 +524,73 @@ def main() -> None:
     st.caption("Personalized practice using topic-level Elo knowledge tracing")
 
     with st.sidebar:
-        st.header("Data & Document Upload")
-        uploaded_file = st.file_uploader(
-            "Upload CSV, PDF, Word, or PowerPoint (optional)",
-            type=["csv", "pdf", "pptx", "docx", "ppt", "doc"],
-            help=(
-                "Interaction CSVs (user_id, problem_id, skill_id, correct) train the model. "
-                "Other CSVs, PDF, .docx, and .pptx files open as a read-only document preview while keeping the demo model active."
-            ),
+        st.header("Data Source")
+        data_source = st.radio(
+            "Choose dataset",
+            ["Built-in dataset", "My own dataset"],
+            key="data_source_choice",
         )
-        raw_bytes = uploaded_file.getvalue() if uploaded_file else None
-        doc_preview = (
-            parse_uploaded_file(uploaded_file.name, raw_bytes)
-            if uploaded_file is not None and raw_bytes is not None
-            else None
+        interaction_bytes: bytes | None = None
+        if data_source == "My own dataset":
+            custom_csv_file = st.file_uploader(
+                "Upload your interaction CSV",
+                type=["csv"],
+                key="custom_csv_uploader",
+                help=(
+                    "Required roles: learner ID (user_id/student_id), item ID (problem_id/question_id), "
+                    "skill/topic (skill_id/topic/skill_name/tags), and correctness (correct)."
+                ),
+            )
+            if custom_csv_file is not None:
+                interaction_bytes = custom_csv_file.getvalue()
+            else:
+                st.caption("No custom CSV uploaded yet — using the built-in dataset until you upload one.")
+
+        dataset_key = (
+            f"custom:{hashlib.sha256(interaction_bytes).hexdigest()}"
+            if interaction_bytes is not None
+            else "builtin"
         )
-        interaction_bytes = (
-            raw_bytes
-            if doc_preview is not None and bool(doc_preview.get("is_interaction_csv"))
-            else None
-        )
-        dataset_key = hashlib.sha256(interaction_bytes).hexdigest() if interaction_bytes is not None else "demo"
         if st.button("Reload model", width="stretch"):
             load_and_train.clear()
             st.session_state.pop("active_dataset_key", None)
             st.rerun()
 
-    model, eval_results, topics, row_count, has_question_text, quality_report = load_and_train(interaction_bytes)
+        st.divider()
+        st.header("Document Practice")
+        doc_upload = st.file_uploader(
+            "Upload PDF, Word, or PowerPoint (optional)",
+            type=["pdf", "pptx", "docx", "ppt", "doc"],
+            key="doc_practice_uploader",
+            help="Extract text and build an editable practice question bank without changing your interaction dataset.",
+        )
+        raw_doc_bytes = doc_upload.getvalue() if doc_upload else None
+        doc_preview = (
+            parse_uploaded_file(doc_upload.name, raw_doc_bytes)
+            if doc_upload is not None and raw_doc_bytes is not None
+            else None
+        )
 
-    if interaction_bytes:
-        st.info(f"Using uploaded interaction data · {row_count:,} valid rows · 80/20 student-level split")
-    elif DEFAULT_LOCAL_CSV.exists():
-        st.info(f"Using local dataset (`data/student_interactions.csv`) · {row_count:,} valid rows · 80/20 student-level split")
+    try:
+        model, eval_results, topics, row_count, has_question_text, quality_report = load_and_train(interaction_bytes)
+    except ValueError as exc:
+        st.error(f"Uploaded CSV validation failed: {exc}")
+        st.info("Fix the CSV columns, upload a different CSV, or switch to **Built-in dataset** in the sidebar.")
+        return
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as exc:
+        st.error(f"Could not parse the uploaded CSV file: {exc}")
+        st.info("Ensure the file is a valid UTF-8 CSV or switch to **Built-in dataset** in the sidebar.")
+        return
+
+    builtin_path = get_builtin_dataset_path()
+    if interaction_bytes is not None:
+        st.info(f"Using your uploaded CSV · {row_count:,} valid rows · 80/20 student-level split")
+    elif builtin_path is not None:
+        st.info(f"Using built-in dataset (`{builtin_path.name}`) · {row_count:,} valid rows · 80/20 student-level split")
     else:
         st.info(f"Using generated demo data · {row_count:,} interactions. This is not real learner evidence.")
 
-    if doc_preview is not None and not bool(doc_preview.get("is_interaction_csv")):
+    if doc_preview is not None:
         _render_document_preview(doc_preview)
 
     quality_warnings = quality_report.get("warnings")
@@ -585,7 +616,7 @@ def main() -> None:
             ["Document Practice", "Live Learner Simulator", "Validation & Calibration"]
         )
         with tab_doc:
-            _render_document_practice_tab(doc_preview, raw_bytes)
+            _render_document_practice_tab(doc_preview, raw_doc_bytes)
     else:
         tab1, tab2 = st.tabs(["Live Learner Simulator", "Validation & Calibration"])
 

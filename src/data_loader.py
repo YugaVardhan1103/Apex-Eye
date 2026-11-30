@@ -10,6 +10,7 @@ import pandas as pd
 STANDARD_COLUMNS = ["user_id", "problem_id", "skill_id", "correct"]
 MAX_ROWS = 75000
 DEFAULT_LOCAL_CSV = Path(__file__).resolve().parent.parent / "data" / "student_interactions.csv"
+DOWNLOADS_DEFAULT_CSV = Path("C:/Users/yugav/Downloads/student_interactions.csv")
 ELO_400_SCALE = 400.0 / float(np.log(10.0))
 SYNTHETIC_TOPICS = [
     "Algebra",
@@ -193,11 +194,21 @@ def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
+def get_builtin_dataset_path() -> Path | None:
+    """Return the path to the built-in student_interactions.csv if available locally."""
+    if DEFAULT_LOCAL_CSV.exists():
+        return DEFAULT_LOCAL_CSV
+    if DOWNLOADS_DEFAULT_CSV.exists():
+        return DOWNLOADS_DEFAULT_CSV
+    return None
+
+
 def load_interactions(csv_path: str | Path | None = None) -> pd.DataFrame:
-    """Load interaction CSV, local data/student_interactions.csv, or synthetic fallback."""
+    """Load interaction CSV, built-in student_interactions.csv, or synthetic fallback."""
     if csv_path is None or str(csv_path).strip() == "":
-        if DEFAULT_LOCAL_CSV.exists():
-            df = pd.read_csv(DEFAULT_LOCAL_CSV, low_memory=False)
+        builtin_path = get_builtin_dataset_path()
+        if builtin_path is not None:
+            df = pd.read_csv(builtin_path, low_memory=False)
             return _normalize_dataframe(df)
         return generate_synthetic_data()
     df = pd.read_csv(csv_path, low_memory=False)
