@@ -35,9 +35,9 @@ from src.recommender import recommend_next_question
 
 
 PERSONA_RATINGS = {
-    "Fast Learner": 1.35,
-    "Struggling Learner": -1.25,
-    "New Student": 0.0,
+    "Fast Learner": 2.30,
+    "Average Learner": 1.15,
+    "Struggling Learner": -0.15,
 }
 
 
@@ -106,9 +106,9 @@ def _render_document_preview(doc_preview: dict[str, object]) -> None:
                 st.text(str(content))
 
 
-def _init_session(model: MultiSkillElo, persona_name: str = "New Student") -> None:
+def _init_session(model: MultiSkillElo, persona_name: str = "Average Learner") -> None:
     if persona_name not in PERSONA_RATINGS:
-        persona_name = "New Student"
+        persona_name = "Average Learner"
     user_id = "LIVE_SIM_USER"
     session_model = deepcopy(model)
     st.session_state["sim_user_id"] = user_id
@@ -118,6 +118,38 @@ def _init_session(model: MultiSkillElo, persona_name: str = "New Student") -> No
     st.session_state["history"] = []
     session_model.student_ratings.pop(user_id, None)
     session_model.initialize_student_profile(user_id, PERSONA_RATINGS[persona_name])
+
+
+def _inject_custom_styles() -> None:
+    st.markdown(
+        """
+        <style>
+        .block-container {
+            padding-top: 1.5rem;
+            padding-bottom: 2rem;
+        }
+        div[data-testid="stMetric"] {
+            background: rgba(128, 128, 128, 0.06);
+            border: 1px solid rgba(128, 128, 128, 0.18);
+            border-radius: 10px;
+            padding: 0.65rem 0.9rem;
+        }
+        div[data-testid="stMetric"] label {
+            font-size: 0.78rem;
+            opacity: 0.8;
+        }
+        .stTabs [data-baseweb="tab-list"] {
+            gap: 0.5rem;
+        }
+        .stTabs [data-baseweb="tab"] {
+            border-radius: 8px 8px 0 0;
+            padding: 0.5rem 1rem;
+            font-weight: 600;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def _render_mastery_chart(model: MultiSkillElo, user_id: str, topics: list[str]) -> go.Figure:
@@ -134,10 +166,12 @@ def _render_mastery_chart(model: MultiSkillElo, user_id: str, topics: list[str])
     )
     fig.update_layout(
         title="Estimated Mastery % Across All Topics (Model Estimate)",
-        xaxis=dict(title="Estimated Mastery (%)", range=[0, 100]),
+        xaxis=dict(title="Estimated Mastery (%)", range=[0, 100], gridcolor="rgba(128,128,128,0.18)"),
         yaxis=dict(title="Topic"),
         height=320,
         margin=dict(l=20, r=20, t=45, b=30),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
     )
     return fig
 
@@ -175,9 +209,12 @@ def _render_calibration_chart(eval_results: dict[str, object]) -> go.Figure:
     )
     fig.update_layout(
         title="Probability Calibration Curve (10 Bins)",
-        xaxis=dict(title="Predicted Success Probability", range=[0, 1]),
-        yaxis=dict(title="Observed Accuracy", range=[0, 1]),
-        height=440,
+        xaxis=dict(title="Predicted Success Probability", range=[0, 1], gridcolor="rgba(128,128,128,0.18)"),
+        yaxis=dict(title="Observed Accuracy", range=[0, 1], gridcolor="rgba(128,128,128,0.18)"),
+        height=430,
+        margin=dict(l=20, r=20, t=55, b=35),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     )
     return fig
@@ -224,10 +261,12 @@ def _render_learning_curve(history: list[dict[str, object]]) -> go.Figure:
             ))
     fig.update_layout(
         title="Learning curve — estimated mastery after each answer",
-        xaxis_title="Attempt",
-        yaxis=dict(title="Estimated mastery (%)", range=[0, 100]),
+        xaxis=dict(title="Attempt", gridcolor="rgba(128,128,128,0.18)"),
+        yaxis=dict(title="Estimated mastery (%)", range=[0, 100], gridcolor="rgba(128,128,128,0.18)"),
         height=340,
         margin=dict(l=20, r=20, t=50, b=35),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
     )
     return fig
@@ -235,6 +274,14 @@ def _render_learning_curve(history: list[dict[str, object]]) -> go.Figure:
 
 def _render_prediction_curve(history: list[dict[str, object]]) -> go.Figure:
     fig = go.Figure()
+    fig.add_hrect(
+        y0=0.70,
+        y1=0.75,
+        fillcolor="rgba(46, 134, 171, 0.12)",
+        line_width=0,
+        annotation_text="70-75% target zone",
+        annotation_position="top left",
+    )
     if history:
         history_df = pd.DataFrame(history)
         colors = ["#2E86AB" if int(v) else "#E07A5F" for v in history_df["Correct"]]
@@ -247,15 +294,20 @@ def _render_prediction_curve(history: list[dict[str, object]]) -> go.Figure:
     fig.add_hline(y=0.72, line_dash="dash", line_color="gray", annotation_text="72% target")
     fig.update_layout(
         title="Prediction and outcome by attempt",
-        xaxis_title="Attempt", yaxis=dict(title="Predicted success", range=[0, 1], tickformat=".0%"),
-        height=340, margin=dict(l=20, r=20, t=50, b=35), showlegend=False,
+        xaxis=dict(title="Attempt", gridcolor="rgba(128,128,128,0.18)"),
+        yaxis=dict(title="Predicted success", range=[0, 1], tickformat=".0%", gridcolor="rgba(128,128,128,0.18)"),
+        height=340,
+        margin=dict(l=20, r=20, t=50, b=35),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        showlegend=False,
     )
     return fig
 
 
-def _init_doc_practice_session(questions: list[dict[str, object]], persona_name: str = "New Student") -> None:
+def _init_doc_practice_session(questions: list[dict[str, object]], persona_name: str = "Average Learner") -> None:
     if persona_name not in PERSONA_RATINGS:
-        persona_name = "New Student"
+        persona_name = "Average Learner"
     doc_user_id = "DOC_PRACTICE_USER"
     practice_model = build_practice_model(questions)
     practice_model.initialize_student_profile(doc_user_id, PERSONA_RATINGS[persona_name])
@@ -358,7 +410,7 @@ def _render_document_practice_tab(doc_preview: dict[str, object], raw_bytes: byt
         detected = detect_questions_from_units(units)
         st.session_state["active_doc_key"] = doc_key
         st.session_state["doc_questions"] = detected
-        _init_doc_practice_session(detected, str(st.session_state.get("doc_persona", "New Student")))
+        _init_doc_practice_session(detected, str(st.session_state.get("doc_persona", "Average Learner")))
 
     questions: list[dict[str, object]] = st.session_state.get("doc_questions", [])
     with st.expander("1. Review, Edit, Add, or Remove Detected Questions", expanded=(len(questions) == 0)):
@@ -405,7 +457,7 @@ def _render_document_practice_tab(doc_preview: dict[str, object], raw_bytes: byt
         if st.button("Apply Question Bank Changes & Restart Practice", key="doc_apply_bank", type="primary"):
             updated_questions = _normalize_edited_questions(edited_df)
             st.session_state["doc_questions"] = updated_questions
-            _init_doc_practice_session(updated_questions, str(st.session_state.get("doc_persona", "New Student")))
+            _init_doc_practice_session(updated_questions, str(st.session_state.get("doc_persona", "Average Learner")))
             st.rerun()
 
     questions = st.session_state.get("doc_questions", [])
@@ -417,7 +469,7 @@ def _render_document_practice_tab(doc_preview: dict[str, object], raw_bytes: byt
         return
 
     if "doc_sim_model" not in st.session_state:
-        _init_doc_practice_session(questions, str(st.session_state.get("doc_persona", "New Student")))
+        _init_doc_practice_session(questions, str(st.session_state.get("doc_persona", "Average Learner")))
 
     doc_model: MultiSkillElo = st.session_state["doc_sim_model"]
     doc_user_id = str(st.session_state["doc_sim_user_id"])
@@ -431,14 +483,14 @@ def _render_document_practice_tab(doc_preview: dict[str, object], raw_bytes: byt
     if p1.button("Fast Learner", key="doc_btn_fast", width="stretch"):
         _init_doc_practice_session(questions, "Fast Learner")
         st.rerun()
-    if p2.button("Struggling Learner", key="doc_btn_struggling", width="stretch"):
+    if p2.button("Average Learner", key="doc_btn_avg", width="stretch"):
+        _init_doc_practice_session(questions, "Average Learner")
+        st.rerun()
+    if p3.button("Struggling Learner", key="doc_btn_struggling", width="stretch"):
         _init_doc_practice_session(questions, "Struggling Learner")
         st.rerun()
-    if p3.button("New Student", key="doc_btn_new", width="stretch"):
-        _init_doc_practice_session(questions, "New Student")
-        st.rerun()
     if p4.button("Reset Practice", key="doc_btn_reset", width="stretch"):
-        _init_doc_practice_session(questions, str(st.session_state.get("doc_persona", "New Student")))
+        _init_doc_practice_session(questions, str(st.session_state.get("doc_persona", "Average Learner")))
         st.rerun()
     p5.info(
         f"Persona: **{st.session_state['doc_persona']}** | Completed: **{len(st.session_state['doc_history'])}**"
@@ -535,8 +587,9 @@ def _render_document_practice_tab(doc_preview: dict[str, object], raw_bytes: byt
 
 def main() -> None:
     st.set_page_config(page_title="ApexEye", layout="wide")
+    _inject_custom_styles()
     st.title("ApexEye — Adaptive Mastery & Next-Question Recommender")
-    st.caption("Personalized practice using topic-level Elo knowledge tracing")
+    st.caption("Topic-level Elo knowledge tracing · 70–75% optimal challenge zone selection")
 
     with st.sidebar:
         st.header("Data Source")
@@ -650,7 +703,7 @@ def main() -> None:
             st.warning(str(warning_msg))
 
     if "sim_user_id" not in st.session_state or st.session_state.get("active_dataset_key") != dataset_key:
-        current_persona = str(st.session_state.get("persona", "New Student"))
+        current_persona = str(st.session_state.get("persona", "Average Learner"))
         _init_session(model, current_persona)
         st.session_state["active_dataset_key"] = dataset_key
     base_model = model
@@ -677,14 +730,14 @@ def main() -> None:
         if p_col1.button("Fast Learner", width="stretch"):
             _init_session(base_model, "Fast Learner")
             st.rerun()
-        if p_col2.button("Struggling Learner", width="stretch"):
+        if p_col2.button("Average Learner", width="stretch"):
+            _init_session(base_model, "Average Learner")
+            st.rerun()
+        if p_col3.button("Struggling Learner", width="stretch"):
             _init_session(base_model, "Struggling Learner")
             st.rerun()
-        if p_col3.button("New Student", width="stretch"):
-            _init_session(base_model, "New Student")
-            st.rerun()
         if p_col4.button("Reset Session", width="stretch"):
-            _init_session(base_model, str(st.session_state.get("persona", "New Student")))
+            _init_session(base_model, str(st.session_state.get("persona", "Average Learner")))
             st.rerun()
         p_col5.info(
             f"Active Persona: **{st.session_state['persona']}** | Attempts: **{len(st.session_state['history'])}**"
@@ -707,80 +760,84 @@ def main() -> None:
             target_prob=0.72,
         )
 
-        st.subheader("Recommended Next Question")
-        problem_id_str = str(rec.get("problem_id", "N/A"))
-        can_answer = bool(problem_id_str) and problem_id_str != "N/A"
-        if not can_answer:
-            st.warning(
-                f"No usable questions are available for canonical topic '{selected_topic}' in the active dataset. "
-                "Recommendations are strictly restricted to the selected canonical topic."
-            )
-        pred_success_pct = f"{float(rec.get('predicted_success', 0.0)) * 100:.1f}%" if can_answer else "N/A"
-        mastery_pct_val = f"{float(rec.get('mastery_pct', model.get_mastery_pct(user_id, selected_topic))):.1f}%"
-        diff_tier = str(rec.get("difficulty_tier", "N/A")).title()
-
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Question ID", problem_id_str)
-        c2.metric("Predicted Success %", pred_success_pct)
-        c3.metric("Estimated Topic Mastery %", mastery_pct_val)
-        c4.metric("Difficulty Tier", diff_tier)
-
-        st.success(str(rec.get("explanation", "")))
-
-        if has_question_text and interaction_bytes:
-            uploaded_df = load_interactions(BytesIO(interaction_bytes))
-            matching = uploaded_df.loc[uploaded_df["problem_id"] == problem_id_str, "question_text"]
-            question_text = matching.iloc[0] if not matching.empty else ""
-            if question_text.strip():
-                st.markdown("**Question preview**")
-                st.write(question_text)
-                st.caption(
-                    "Question text is shown for context only. This app does not include an answer key "
-                    "and does not grade question text; use the simulation buttons below to step the model."
+        with st.container(border=True):
+            st.subheader("Recommended Next Question")
+            problem_id_str = str(rec.get("problem_id", "N/A"))
+            can_answer = bool(problem_id_str) and problem_id_str != "N/A"
+            if not can_answer:
+                st.warning(
+                    f"No usable questions are available for canonical topic '{selected_topic}' in the active dataset. "
+                    "Recommendations are strictly restricted to the selected canonical topic."
                 )
+            pred_success_pct = f"{float(rec.get('predicted_success', 0.0)) * 100:.1f}%" if can_answer else "N/A"
+            mastery_pct_val = f"{float(rec.get('mastery_pct', model.get_mastery_pct(user_id, selected_topic))):.1f}%"
+            diff_tier = str(rec.get("difficulty_tier", "N/A")).title()
+
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Question ID", problem_id_str)
+            c2.metric("Predicted Success %", pred_success_pct)
+            c3.metric("Estimated Topic Mastery %", mastery_pct_val)
+            c4.metric("Difficulty Tier", diff_tier)
+
+            st.success(str(rec.get("explanation", "")))
+
+            if has_question_text and interaction_bytes:
+                uploaded_df = load_interactions(BytesIO(interaction_bytes))
+                matching = uploaded_df.loc[uploaded_df["problem_id"] == problem_id_str, "question_text"]
+                question_text = matching.iloc[0] if not matching.empty else ""
+                if question_text.strip():
+                    st.markdown("**Question preview**")
+                    st.write(question_text)
+                    st.caption(
+                        "Question text is shown for context only. This app does not include an answer key "
+                        "and does not grade question text; use the simulation buttons below to step the model."
+                    )
+                else:
+                    st.caption("No question text is available for this item. This app does not grade question text.")
             else:
-                st.caption("No question text is available for this item. This app does not grade question text.")
-        else:
-            st.caption("This demo dataset contains item IDs, not question text. Upload a question_text column to preview prompts (not graded).")
+                st.caption("This dataset contains item IDs, not question text. Upload a question_text column to preview prompts (not graded).")
 
-        st.caption("**Simulated response controls** (model demo only — not graded):")
-        act1, act2, _ = st.columns([1, 1, 2])
-        if act1.button(
-            "Simulate: Answered Correct",
-            type="primary",
-            disabled=not can_answer,
-            width="stretch",
-        ):
-            _record_attempt(model, user_id, selected_topic, rec, 1)
-            st.rerun()
+            st.caption("**Simulated response controls** (model demo only — not graded):")
+            act1, act2, _ = st.columns([1, 1, 2])
+            if act1.button(
+                "Simulate: Answered Correct",
+                type="primary",
+                disabled=not can_answer,
+                width="stretch",
+            ):
+                _record_attempt(model, user_id, selected_topic, rec, 1)
+                st.rerun()
 
-        if act2.button(
-            "Simulate: Answered Wrong",
-            disabled=not can_answer,
-            width="stretch",
-        ):
-            _record_attempt(model, user_id, selected_topic, rec, 0)
-            st.rerun()
+            if act2.button(
+                "Simulate: Answered Wrong",
+                disabled=not can_answer,
+                width="stretch",
+            ):
+                _record_attempt(model, user_id, selected_topic, rec, 0)
+                st.rerun()
 
         left_col, right_col = st.columns([1, 1])
         with left_col:
-            st.plotly_chart(_render_mastery_chart(model, user_id, topics), width="stretch")
+            with st.container(border=True):
+                st.plotly_chart(_render_mastery_chart(model, user_id, topics), width="stretch")
         with right_col:
-            st.markdown("**Session Interaction History**")
-            if st.session_state["history"]:
-                history_df = pd.DataFrame(st.session_state["history"]).iloc[::-1]
-                st.dataframe(history_df, width="stretch", hide_index=True)
-            else:
-                st.caption("No interactions simulated yet. Click one of the simulation buttons above.")
+            with st.container(border=True):
+                st.markdown("**Session Interaction History**")
+                if st.session_state["history"]:
+                    history_df = pd.DataFrame(st.session_state["history"]).iloc[::-1]
+                    st.dataframe(history_df, width="stretch", hide_index=True)
+                else:
+                    st.caption("No interactions simulated yet. Click one of the simulation buttons above.")
 
-        st.subheader("Session curves (estimated mastery & simulated outcomes)")
-        st.caption(
-            "These curves plot model-generated mastery estimates and predicted success across simulated answers "
-            "in this browser session — they are model estimates, not measured learning outcomes."
-        )
-        curve_left, curve_right = st.columns(2)
-        curve_left.plotly_chart(_render_learning_curve(st.session_state["history"]), width="stretch")
-        curve_right.plotly_chart(_render_prediction_curve(st.session_state["history"]), width="stretch")
+        with st.container(border=True):
+            st.subheader("Session curves (estimated mastery & simulated outcomes)")
+            st.caption(
+                "These curves plot model-generated mastery estimates and predicted success across simulated answers "
+                "in this browser session — they are model estimates, not measured learning outcomes."
+            )
+            curve_left, curve_right = st.columns(2)
+            curve_left.plotly_chart(_render_learning_curve(st.session_state["history"]), width="stretch")
+            curve_right.plotly_chart(_render_prediction_curve(st.session_state["history"]), width="stretch")
 
     with tab2:
         st.subheader("Held-out student evaluation")
@@ -792,18 +849,35 @@ def main() -> None:
         metrics_df = eval_results.get("metrics_table")
         stage_df = eval_results.get("stage_metrics_table")
         if isinstance(metrics_df, pd.DataFrame) and not metrics_df.empty:
-            st.markdown("**Overall Held-Out Performance**")
-            st.dataframe(metrics_df, width="stretch", hide_index=True)
+            elo_row = metrics_df.loc[metrics_df["Model"] == "Multi-Skill Elo KT"]
+            base_row = metrics_df.loc[metrics_df["Model"] == "Adaptive Topic Baseline"]
+            if not elo_row.empty and not base_row.empty:
+                k1, k2, k3 = st.columns(3)
+                elo_auc = float(elo_row["ROC-AUC"].iloc[0])
+                base_auc = float(base_row["ROC-AUC"].iloc[0])
+                elo_acc = float(elo_row["Accuracy"].iloc[0])
+                base_acc = float(base_row["Accuracy"].iloc[0])
+                elo_brier = float(elo_row["Brier Score"].iloc[0])
+                base_brier = float(base_row["Brier Score"].iloc[0])
+                k1.metric("Multi-Skill Elo ROC-AUC", f"{elo_auc:.4f}", f"{elo_auc - base_auc:+.4f} vs baseline")
+                k2.metric("Multi-Skill Elo Accuracy", f"{elo_acc:.1%}", f"{(elo_acc - base_acc) * 100:+.1f} pp vs baseline")
+                k3.metric("Multi-Skill Elo Brier Score", f"{elo_brier:.4f}", f"{elo_brier - base_brier:+.4f} vs baseline", delta_color="inverse")
+
+            with st.container(border=True):
+                st.markdown("**Overall Held-Out Performance**")
+                st.dataframe(metrics_df, width="stretch", hide_index=True)
 
             if isinstance(stage_df, pd.DataFrame) and not stage_df.empty:
-                st.markdown("**Cold-Start & Sequence Adaptation by Attempt Range**")
-                st.caption(
-                    "Attempt 1 measures cold-start prediction before any learner-specific history; "
-                    "later ranges measure how quickly each model adapts as more responses are observed."
-                )
-                st.dataframe(stage_df, width="stretch", hide_index=True)
+                with st.container(border=True):
+                    st.markdown("**Cold-Start & Sequence Adaptation by Attempt Range**")
+                    st.caption(
+                        "Attempt 1 measures cold-start prediction before any learner-specific history; "
+                        "later ranges measure how quickly each model adapts as more responses are observed."
+                    )
+                    st.dataframe(stage_df, width="stretch", hide_index=True)
 
-            st.plotly_chart(_render_calibration_chart(eval_results), width="stretch")
+            with st.container(border=True):
+                st.plotly_chart(_render_calibration_chart(eval_results), width="stretch")
         else:
             eval_msg = str(
                 eval_results.get("eval_status")

@@ -61,7 +61,7 @@ The loader caps data at 75,000 rows to keep the hosted demo responsive. Evaluati
 
 ## What the demo shows
 
-- Fast, struggling, and new learner presets
+- Fast, average, and struggling learner presets (matching Hard, Medium, and Easy target items)
 - Next-item recommendation with predicted success and an explanation
 - **Estimated mastery** chart across topics (model-generated Elo estimate, clearly distinct from measured learning outcomes)
 - Simulated response controls (labeled as simulations) and session interaction history
