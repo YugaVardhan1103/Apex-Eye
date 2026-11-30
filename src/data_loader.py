@@ -16,9 +16,10 @@ DOWNLOADS_DEFAULT_QB = Path("C:/Users/yugav/Downloads/questions_bank.csv")
 ELO_400_SCALE = 400.0 / float(np.log(10.0))
 SYNTHETIC_TOPICS = [
     "Algebra",
-    "Probability & Statistics",
-    "Algorithms & Complexity",
     "Data Structures",
+    "Probability",
+    "Ratio & Proportions",
+    "Time, Speed & Distance",
 ]
 
 
@@ -29,15 +30,23 @@ def generate_synthetic_data(
     max_interactions: int = 44,
     seed: int = 42,
 ) -> pd.DataFrame:
-    """Generate synthetic student-item interactions across 4 math/CS topics."""
+    """Generate synthetic student-item interactions across the canonical topics."""
     rng = np.random.default_rng(seed)
 
+    qb_df = load_question_bank()
     catalog: list[tuple[str, str, float]] = []
-    for t_idx, topic in enumerate(SYNTHETIC_TOPICS):
-        difficulties = np.linspace(-1.6, 1.6, items_per_topic) + rng.normal(0.0, 0.2, items_per_topic)
-        for i_idx, diff in enumerate(difficulties):
-            problem_id = f"Q_{t_idx + 1}_{i_idx + 1:02d}"
-            catalog.append((problem_id, topic, float(diff)))
+    if qb_df is not None and not qb_df.empty:
+        topics_list = sorted(qb_df["topic"].unique().tolist())
+        for row in qb_df.itertuples(index=False):
+            diff = float(getattr(row, "item_difficulty_prior", 0.0) or 0.0)
+            catalog.append((str(row.question_id), str(row.topic), diff))
+    else:
+        topics_list = list(SYNTHETIC_TOPICS)
+        for t_idx, topic in enumerate(topics_list):
+            difficulties = np.linspace(-1.6, 1.6, items_per_topic) + rng.normal(0.0, 0.2, items_per_topic)
+            for i_idx, diff in enumerate(difficulties):
+                problem_id = f"Q_{t_idx + 1}_{i_idx + 1:02d}"
+                catalog.append((problem_id, topic, float(diff)))
 
     rows: list[dict[str, object]] = []
     for s_idx in range(n_students):
@@ -45,7 +54,7 @@ def generate_synthetic_data(
         base_ability = float(rng.normal(0.0, 0.9))
         abilities = {
             topic: base_ability + float(rng.normal(0.0, 0.45))
-            for topic in SYNTHETIC_TOPICS
+            for topic in topics_list
         }
         n_steps = int(rng.integers(min_interactions, max_interactions + 1))
         chosen_indices = rng.choice(len(catalog), size=min(n_steps, len(catalog)), replace=False)

@@ -1,0 +1,151 @@
+question_id,topic,difficulty_rating,difficulty_level,question_text
+ALG_001,Algebra,768,Easy,Sample Easy problem #1 on Algebra (Target Elo: 768)
+ALG_002,Algebra,780,Easy,Sample Easy problem #2 on Algebra (Target Elo: 780)
+ALG_003,Algebra,788,Easy,Sample Easy problem #3 on Algebra (Target Elo: 788)
+ALG_004,Algebra,804,Easy,Sample Easy problem #4 on Algebra (Target Elo: 804)
+ALG_005,Algebra,839,Easy,Sample Easy problem #5 on Algebra (Target Elo: 839)
+ALG_006,Algebra,880,Easy,Sample Easy problem #6 on Algebra (Target Elo: 880)
+ALG_007,Algebra,882,Easy,Sample Easy problem #7 on Algebra (Target Elo: 882)
+ALG_008,Algebra,908,Easy,Sample Easy problem #8 on Algebra (Target Elo: 908)
+ALG_009,Algebra,919,Easy,Sample Easy problem #9 on Algebra (Target Elo: 919)
+ALG_010,Algebra,941,Easy,Sample Easy problem #10 on Algebra (Target Elo: 941)
+ALG_011,Algebra,977,Medium,Sample Medium problem #11 on Algebra (Target Elo: 977)
+ALG_012,Algebra,1011,Medium,Sample Medium problem #12 on Algebra (Target Elo: 1011)
+ALG_013,Algebra,1037,Medium,Sample Medium problem #13 on Algebra (Target Elo: 1037)
+ALG_014,Algebra,1044,Medium,Sample Medium problem #14 on Algebra (Target Elo: 1044)
+ALG_015,Algebra,1045,Medium,Sample Medium problem #15 on Algebra (Target Elo: 1045)
+ALG_016,Algebra,1087,Medium,Sample Medium problem #16 on Algebra (Target Elo: 1087)
+ALG_017,Algebra,1089,Medium,Sample Medium problem #17 on Algebra (Target Elo: 1089)
+ALG_018,Algebra,1134,Medium,Sample Medium problem #18 on Algebra (Target Elo: 1134)
+ALG_019,Algebra,1162,Medium,Sample Medium problem #19 on Algebra (Target Elo: 1162)
+ALG_020,Algebra,1192,Medium,Sample Medium problem #20 on Algebra (Target Elo: 1192)
+ALG_021,Algebra,1179,Medium,Sample Medium problem #21 on Algebra (Target Elo: 1179)
+ALG_022,Algebra,1220,Hard,Sample Hard problem #22 on Algebra (Target Elo: 1220)
+ALG_023,Algebra,1255,Hard,Sample Hard problem #23 on Algebra (Target Elo: 1255)
+ALG_024,Algebra,1256,Hard,Sample Hard problem #24 on Algebra (Target Elo: 1256)
+ALG_025,Algebra,1288,Hard,Sample Hard problem #25 on Algebra (Target Elo: 1288)
+ALG_026,Algebra,1314,Hard,Sample Hard problem #26 on Algebra (Target Elo: 1314)
+ALG_027,Algebra,1338,Hard,Sample Hard problem #27 on Algebra (Target Elo: 1338)
+ALG_028,Algebra,1362,Hard,Sample Hard problem #28 on Algebra (Target Elo: 1362)
+ALG_029,Algebra,1372,Hard,Sample Hard problem #29 on Algebra (Target Elo: 1372)
+ALG_030,Algebra,1394,Hard,Sample Hard problem #30 on Algebra (Target Elo: 1394)
+PRB_031,Probability,732,Easy,Sample Easy problem #31 on Probability (Target Elo: 732)
+PRB_032,Probability,788,Easy,Sample Easy problem #32 on Probability (Target Elo: 788)
+PRB_033,Probability,780,Easy,Sample Easy problem #33 on Probability (Target Elo: 780)
+PRB_034,Probability,817,Easy,Sample Easy problem #34 on Probability (Target Elo: 817)
+PRB_035,Probability,827,Easy,Sample Easy problem #35 on Probability (Target Elo: 827)
+PRB_036,Probability,880,Easy,Sample Easy problem #36 on Probability (Target Elo: 880)
+PRB_037,Probability,881,Easy,Sample Easy problem #37 on Probability (Target Elo: 881)
+PRB_038,Probability,889,Easy,Sample Easy problem #38 on Probability (Target Elo: 889)
+PRB_039,Probability,933,Easy,Sample Easy problem #39 on Probability (Target Elo: 933)
+PRB_040,Probability,944,Easy,Sample Easy problem #40 on Probability (Target Elo: 944)
+PRB_041,Probability,962,Medium,Sample Medium problem #41 on Probability (Target Elo: 962)
+PRB_042,Probability,1001,Medium,Sample Medium problem #42 on Probability (Target Elo: 1001)
+PRB_043,Probability,999,Medium,Sample Medium problem #43 on Probability (Target Elo: 999)
+PRB_044,Probability,1040,Medium,Sample Medium problem #44 on Probability (Target Elo: 1040)
+PRB_045,Probability,1070,Medium,Sample Medium problem #45 on Probability (Target Elo: 1070)
+PRB_046,Probability,1072,Medium,Sample Medium problem #46 on Probability (Target Elo: 1072)
+PRB_047,Probability,1095,Medium,Sample Medium problem #47 on Probability (Target Elo: 1095)
+PRB_048,Probability,1145,Medium,Sample Medium problem #48 on Probability (Target Elo: 1145)
+PRB_049,Probability,1146,Medium,Sample Medium problem #49 on Probability (Target Elo: 1146)
+PRB_050,Probability,1171,Medium,Sample Medium problem #50 on Probability (Target Elo: 1171)
+PRB_051,Probability,1213,Hard,Sample Hard problem #51 on Probability (Target Elo: 1213)
+PRB_052,Probability,1239,Hard,Sample Hard problem #52 on Probability (Target Elo: 1239)
+PRB_053,Probability,1226,Hard,Sample Hard problem #53 on Probability (Target Elo: 1226)
+PRB_054,Probability,1246,Hard,Sample Hard problem #54 on Probability (Target Elo: 1246)
+PRB_055,Probability,1272,Hard,Sample Hard problem #55 on Probability (Target Elo: 1272)
+PRB_056,Probability,1293,Hard,Sample Hard problem #56 on Probability (Target Elo: 1293)
+PRB_057,Probability,1340,Hard,Sample Hard problem #57 on Probability (Target Elo: 1340)
+PRB_058,Probability,1352,Hard,Sample Hard problem #58 on Probability (Target Elo: 1352)
+PRB_059,Probability,1382,Hard,Sample Hard problem #59 on Probability (Target Elo: 1382)
+PRB_060,Probability,1413,Hard,Sample Hard problem #60 on Probability (Target Elo: 1413)
+DSA_061,Data Structures,739,Easy,Sample Easy problem #61 on Data Structures (Target Elo: 739)
+DSA_062,Data Structures,787,Easy,Sample Easy problem #62 on Data Structures (Target Elo: 787)
+DSA_063,Data Structures,787,Easy,Sample Easy problem #63 on Data Structures (Target Elo: 787)
+DSA_064,Data Structures,827,Easy,Sample Easy problem #64 on Data Structures (Target Elo: 827)
+DSA_065,Data Structures,833,Easy,Sample Easy problem #65 on Data Structures (Target Elo: 833)
+DSA_066,Data Structures,849,Easy,Sample Easy problem #66 on Data Structures (Target Elo: 849)
+DSA_067,Data Structures,877,Easy,Sample Easy problem #67 on Data Structures (Target Elo: 877)
+DSA_068,Data Structures,908,Easy,Sample Easy problem #68 on Data Structures (Target Elo: 908)
+DSA_069,Data Structures,948,Easy,Sample Easy problem #69 on Data Structures (Target Elo: 948)
+DSA_070,Data Structures,951,Medium,Sample Medium problem #70 on Data Structures (Target Elo: 951)
+DSA_071,Data Structures,969,Medium,Sample Medium problem #71 on Data Structures (Target Elo: 969)
+DSA_072,Data Structures,993,Medium,Sample Medium problem #72 on Data Structures (Target Elo: 993)
+DSA_073,Data Structures,1021,Medium,Sample Medium problem #73 on Data Structures (Target Elo: 1021)
+DSA_074,Data Structures,1046,Medium,Sample Medium problem #74 on Data Structures (Target Elo: 1046)
+DSA_075,Data Structures,1067,Medium,Sample Medium problem #75 on Data Structures (Target Elo: 1067)
+DSA_076,Data Structures,1106,Medium,Sample Medium problem #76 on Data Structures (Target Elo: 1106)
+DSA_077,Data Structures,1116,Medium,Sample Medium problem #77 on Data Structures (Target Elo: 1116)
+DSA_078,Data Structures,1125,Medium,Sample Medium problem #78 on Data Structures (Target Elo: 1125)
+DSA_079,Data Structures,1133,Medium,Sample Medium problem #79 on Data Structures (Target Elo: 1133)
+DSA_080,Data Structures,1179,Medium,Sample Medium problem #80 on Data Structures (Target Elo: 1179)
+DSA_081,Data Structures,1184,Medium,Sample Medium problem #81 on Data Structures (Target Elo: 1184)
+DSA_082,Data Structures,1208,Hard,Sample Hard problem #82 on Data Structures (Target Elo: 1208)
+DSA_083,Data Structures,1246,Hard,Sample Hard problem #83 on Data Structures (Target Elo: 1246)
+DSA_084,Data Structures,1245,Hard,Sample Hard problem #84 on Data Structures (Target Elo: 1245)
+DSA_085,Data Structures,1274,Hard,Sample Hard problem #85 on Data Structures (Target Elo: 1274)
+DSA_086,Data Structures,1313,Hard,Sample Hard problem #86 on Data Structures (Target Elo: 1313)
+DSA_087,Data Structures,1322,Hard,Sample Hard problem #87 on Data Structures (Target Elo: 1322)
+DSA_088,Data Structures,1351,Hard,Sample Hard problem #88 on Data Structures (Target Elo: 1351)
+DSA_089,Data Structures,1364,Hard,Sample Hard problem #89 on Data Structures (Target Elo: 1364)
+DSA_090,Data Structures,1414,Hard,Sample Hard problem #90 on Data Structures (Target Elo: 1414)
+RAT_091,Ratio & Proportions,764,Easy,Sample Easy problem #91 on Ratio & Proportions (Target Elo: 764)
+RAT_092,Ratio & Proportions,784,Easy,Sample Easy problem #92 on Ratio & Proportions (Target Elo: 784)
+RAT_093,Ratio & Proportions,778,Easy,Sample Easy problem #93 on Ratio & Proportions (Target Elo: 778)
+RAT_094,Ratio & Proportions,835,Easy,Sample Easy problem #94 on Ratio & Proportions (Target Elo: 835)
+RAT_095,Ratio & Proportions,859,Easy,Sample Easy problem #95 on Ratio & Proportions (Target Elo: 859)
+RAT_096,Ratio & Proportions,869,Easy,Sample Easy problem #96 on Ratio & Proportions (Target Elo: 869)
+RAT_097,Ratio & Proportions,870,Easy,Sample Easy problem #97 on Ratio & Proportions (Target Elo: 870)
+RAT_098,Ratio & Proportions,894,Easy,Sample Easy problem #98 on Ratio & Proportions (Target Elo: 894)
+RAT_099,Ratio & Proportions,916,Easy,Sample Easy problem #99 on Ratio & Proportions (Target Elo: 916)
+RAT_100,Ratio & Proportions,942,Easy,Sample Easy problem #100 on Ratio & Proportions (Target Elo: 942)
+RAT_101,Ratio & Proportions,987,Medium,Sample Medium problem #101 on Ratio & Proportions (Target Elo: 987)
+RAT_102,Ratio & Proportions,1008,Medium,Sample Medium problem #102 on Ratio & Proportions (Target Elo: 1008)
+RAT_103,Ratio & Proportions,1020,Medium,Sample Medium problem #103 on Ratio & Proportions (Target Elo: 1020)
+RAT_104,Ratio & Proportions,1044,Medium,Sample Medium problem #104 on Ratio & Proportions (Target Elo: 1044)
+RAT_105,Ratio & Proportions,1079,Medium,Sample Medium problem #105 on Ratio & Proportions (Target Elo: 1079)
+RAT_106,Ratio & Proportions,1100,Medium,Sample Medium problem #106 on Ratio & Proportions (Target Elo: 1100)
+RAT_107,Ratio & Proportions,1127,Medium,Sample Medium problem #107 on Ratio & Proportions (Target Elo: 1127)
+RAT_108,Ratio & Proportions,1132,Medium,Sample Medium problem #108 on Ratio & Proportions (Target Elo: 1132)
+RAT_109,Ratio & Proportions,1159,Medium,Sample Medium problem #109 on Ratio & Proportions (Target Elo: 1159)
+RAT_110,Ratio & Proportions,1189,Medium,Sample Medium problem #110 on Ratio & Proportions (Target Elo: 1189)
+RAT_111,Ratio & Proportions,1178,Medium,Sample Medium problem #111 on Ratio & Proportions (Target Elo: 1178)
+RAT_112,Ratio & Proportions,1234,Hard,Sample Hard problem #112 on Ratio & Proportions (Target Elo: 1234)
+RAT_113,Ratio & Proportions,1259,Hard,Sample Hard problem #113 on Ratio & Proportions (Target Elo: 1259)
+RAT_114,Ratio & Proportions,1258,Hard,Sample Hard problem #114 on Ratio & Proportions (Target Elo: 1258)
+RAT_115,Ratio & Proportions,1269,Hard,Sample Hard problem #115 on Ratio & Proportions (Target Elo: 1269)
+RAT_116,Ratio & Proportions,1290,Hard,Sample Hard problem #116 on Ratio & Proportions (Target Elo: 1290)
+RAT_117,Ratio & Proportions,1316,Hard,Sample Hard problem #117 on Ratio & Proportions (Target Elo: 1316)
+RAT_118,Ratio & Proportions,1360,Hard,Sample Hard problem #118 on Ratio & Proportions (Target Elo: 1360)
+RAT_119,Ratio & Proportions,1370,Hard,Sample Hard problem #119 on Ratio & Proportions (Target Elo: 1370)
+RAT_120,Ratio & Proportions,1418,Hard,Sample Hard problem #120 on Ratio & Proportions (Target Elo: 1418)
+TSD_121,"Time, Speed & Distance",756,Easy,"Sample Easy problem #121 on Time, Speed & Distance (Target Elo: 756)"
+TSD_122,"Time, Speed & Distance",760,Easy,"Sample Easy problem #122 on Time, Speed & Distance (Target Elo: 760)"
+TSD_123,"Time, Speed & Distance",788,Easy,"Sample Easy problem #123 on Time, Speed & Distance (Target Elo: 788)"
+TSD_124,"Time, Speed & Distance",811,Easy,"Sample Easy problem #124 on Time, Speed & Distance (Target Elo: 811)"
+TSD_125,"Time, Speed & Distance",844,Easy,"Sample Easy problem #125 on Time, Speed & Distance (Target Elo: 844)"
+TSD_126,"Time, Speed & Distance",854,Easy,"Sample Easy problem #126 on Time, Speed & Distance (Target Elo: 854)"
+TSD_127,"Time, Speed & Distance",895,Easy,"Sample Easy problem #127 on Time, Speed & Distance (Target Elo: 895)"
+TSD_128,"Time, Speed & Distance",924,Easy,"Sample Easy problem #128 on Time, Speed & Distance (Target Elo: 924)"
+TSD_129,"Time, Speed & Distance",940,Easy,"Sample Easy problem #129 on Time, Speed & Distance (Target Elo: 940)"
+TSD_130,"Time, Speed & Distance",934,Easy,"Sample Easy problem #130 on Time, Speed & Distance (Target Elo: 934)"
+TSD_131,"Time, Speed & Distance",983,Medium,"Sample Medium problem #131 on Time, Speed & Distance (Target Elo: 983)"
+TSD_132,"Time, Speed & Distance",1012,Medium,"Sample Medium problem #132 on Time, Speed & Distance (Target Elo: 1012)"
+TSD_133,"Time, Speed & Distance",1020,Medium,"Sample Medium problem #133 on Time, Speed & Distance (Target Elo: 1020)"
+TSD_134,"Time, Speed & Distance",1059,Medium,"Sample Medium problem #134 on Time, Speed & Distance (Target Elo: 1059)"
+TSD_135,"Time, Speed & Distance",1057,Medium,"Sample Medium problem #135 on Time, Speed & Distance (Target Elo: 1057)"
+TSD_136,"Time, Speed & Distance",1094,Medium,"Sample Medium problem #136 on Time, Speed & Distance (Target Elo: 1094)"
+TSD_137,"Time, Speed & Distance",1123,Medium,"Sample Medium problem #137 on Time, Speed & Distance (Target Elo: 1123)"
+TSD_138,"Time, Speed & Distance",1123,Medium,"Sample Medium problem #138 on Time, Speed & Distance (Target Elo: 1123)"
+TSD_139,"Time, Speed & Distance",1164,Medium,"Sample Medium problem #139 on Time, Speed & Distance (Target Elo: 1164)"
+TSD_140,"Time, Speed & Distance",1161,Medium,"Sample Medium problem #140 on Time, Speed & Distance (Target Elo: 1161)"
+TSD_141,"Time, Speed & Distance",1199,Medium,"Sample Medium problem #141 on Time, Speed & Distance (Target Elo: 1199)"
+TSD_142,"Time, Speed & Distance",1227,Hard,"Sample Hard problem #142 on Time, Speed & Distance (Target Elo: 1227)"
+TSD_143,"Time, Speed & Distance",1224,Hard,"Sample Hard problem #143 on Time, Speed & Distance (Target Elo: 1224)"
+TSD_144,"Time, Speed & Distance",1250,Hard,"Sample Hard problem #144 on Time, Speed & Distance (Target Elo: 1250)"
+TSD_145,"Time, Speed & Distance",1294,Hard,"Sample Hard problem #145 on Time, Speed & Distance (Target Elo: 1294)"
+TSD_146,"Time, Speed & Distance",1317,Hard,"Sample Hard problem #146 on Time, Speed & Distance (Target Elo: 1317)"
+TSD_147,"Time, Speed & Distance",1331,Hard,"Sample Hard problem #147 on Time, Speed & Distance (Target Elo: 1331)"
+TSD_148,"Time, Speed & Distance",1364,Hard,"Sample Hard problem #148 on Time, Speed & Distance (Target Elo: 1364)"
+TSD_149,"Time, Speed & Distance",1367,Hard,"Sample Hard problem #149 on Time, Speed & Distance (Target Elo: 1367)"
+TSD_150,"Time, Speed & Distance",1407,Hard,"Sample Hard problem #150 on Time, Speed & Distance (Target Elo: 1407)"

@@ -21,7 +21,7 @@ TOPIC_KEYWORDS: dict[str, tuple[str, ...]] = {
         "matrix",
         "algebra",
     ),
-    "Probability & Statistics": (
+    "Probability": (
         "probability",
         "mean",
         "median",
@@ -34,6 +34,27 @@ TOPIC_KEYWORDS: dict[str, tuple[str, ...]] = {
         "hypothesis",
         "p-value",
         "expected value",
+    ),
+    "Ratio & Proportions": (
+        "ratio",
+        "proportion",
+        "percentage",
+        "percent",
+        "fraction",
+        "scale factor",
+        "direct variation",
+        "inverse variation",
+    ),
+    "Time, Speed & Distance": (
+        "speed",
+        "distance",
+        "time",
+        "velocity",
+        "rate",
+        "average speed",
+        "km/h",
+        "mph",
+        "train",
     ),
     "Algorithms & Complexity": (
         "algorithm",
