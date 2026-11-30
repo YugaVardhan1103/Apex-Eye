@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from io import BytesIO
 from copy import deepcopy
+import hashlib
 import sys
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -13,7 +14,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.data_loader import load_interactions, split_by_student
+from src.data_loader import inspect_data_quality, load_interactions, split_by_student
 from src.model import MultiSkillElo
 from src.recommender import recommend_next_question
 
@@ -26,17 +27,22 @@ PERSONA_RATINGS = {
 
 
 @st.cache_resource(show_spinner="Preparing learner model…")
-def load_and_train(data_bytes: bytes | None = None) -> tuple[MultiSkillElo, dict[str, object], list[str], int, bool]:
+def load_and_train(
+    data_bytes: bytes | None = None,
+) -> tuple[MultiSkillElo, dict[str, object], list[str], int, bool, dict[str, object]]:
     df = load_interactions(BytesIO(data_bytes)) if data_bytes else load_interactions()
+    quality_report = inspect_data_quality(df)
     train_df, test_df = split_by_student(df, test_size=0.2, seed=42)
     model = MultiSkillElo(k_student=0.40, k_item=0.15).fit(train_df)
     eval_results = model.evaluate(test_df, n_bins=10)
     topics = sorted(model.topic_items.keys())
     has_question_text = "question_text" in df.columns and df["question_text"].str.strip().ne("").any()
-    return model, eval_results, topics, len(df), bool(has_question_text)
+    return model, eval_results, topics, len(df), bool(has_question_text), quality_report
 
 
 def _init_session(model: MultiSkillElo, persona_name: str = "New Student") -> None:
+    if persona_name not in PERSONA_RATINGS:
+        persona_name = "New Student"
     user_id = "LIVE_SIM_USER"
     session_model = deepcopy(model)
     st.session_state["sim_user_id"] = user_id
@@ -61,8 +67,8 @@ def _render_mastery_chart(model: MultiSkillElo, user_id: str, topics: list[str])
         )
     )
     fig.update_layout(
-        title="Live Mastery % Across All Topics",
-        xaxis=dict(title="Mastery (%)", range=[0, 100]),
+        title="Estimated Mastery % Across All Topics (Model Estimate)",
+        xaxis=dict(title="Estimated Mastery (%)", range=[0, 100]),
         yaxis=dict(title="Topic"),
         height=320,
         margin=dict(l=20, r=20, t=45, b=30),
@@ -96,7 +102,7 @@ def _render_calibration_chart(eval_results: dict[str, object]) -> go.Figure:
             x=eval_results.get("base_cal_pred", []),
             y=eval_results.get("base_cal_true", []),
             mode="lines+markers",
-            name="Topic Accuracy Baseline",
+            name="Adaptive Topic Baseline",
             line=dict(color="#E07A5F", width=2),
             marker=dict(size=7),
         )
@@ -132,8 +138,8 @@ def _record_attempt(
             "Question ID": problem_id,
             "Difficulty Tier": str(rec.get("difficulty_tier", "unknown")),
             "Predicted Success": f"{float(rec.get('predicted_success', 0.0)) * 100:.1f}%",
-            "Outcome": "Correct" if correct == 1 else "Wrong",
-            "Mastery Change": f"{prior_mastery:.1f}% -> {new_mastery:.1f}%",
+            "Outcome": "Simulated: Correct" if correct == 1 else "Simulated: Wrong",
+            "Estimated Mastery Change": f"{prior_mastery:.1f}% -> {new_mastery:.1f}%",
             "Mastery Before": prior_mastery,
             "Mastery After": new_mastery,
             "Prediction": float(rec.get("predicted_success", 0.0)),
@@ -193,18 +199,37 @@ def main() -> None:
             help="Use columns user_id, problem_id, skill_id, correct. question_text is optional.",
         )
         data_bytes = interaction_file.getvalue() if interaction_file else None
+        dataset_key = hashlib.sha256(data_bytes).hexdigest() if data_bytes is not None else "demo"
         if st.button("Reload model", width="stretch"):
             load_and_train.clear()
+            st.session_state.pop("active_dataset_key", None)
             st.rerun()
 
-    model, eval_results, topics, row_count, has_question_text = load_and_train(data_bytes)
+    try:
+        model, eval_results, topics, row_count, has_question_text, quality_report = load_and_train(data_bytes)
+    except ValueError as exc:
+        st.error(f"Uploaded CSV validation failed: {exc}")
+        st.info("Fix the CSV columns or remove the uploaded file in the sidebar to return to generated demo data.")
+        return
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as exc:
+        st.error(f"Could not parse the uploaded CSV file: {exc}")
+        st.info("Ensure the file is a valid UTF-8 CSV or remove it in the sidebar to return to generated demo data.")
+        return
+
     if data_bytes:
         st.info(f"Using uploaded interaction data · {row_count:,} valid rows · 80/20 student-level split")
     else:
         st.info(f"Using generated demo data · {row_count:,} interactions. This is not real learner evidence.")
 
-    if "sim_user_id" not in st.session_state:
-        _init_session(model, "New Student")
+    quality_warnings = quality_report.get("warnings")
+    if isinstance(quality_warnings, list):
+        for warning_msg in quality_warnings:
+            st.warning(str(warning_msg))
+
+    if "sim_user_id" not in st.session_state or st.session_state.get("active_dataset_key") != dataset_key:
+        current_persona = str(st.session_state.get("persona", "New Student"))
+        _init_session(model, current_persona)
+        st.session_state["active_dataset_key"] = dataset_key
     base_model = model
     model = st.session_state["sim_model"]
 
@@ -256,11 +281,10 @@ def main() -> None:
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Question ID", problem_id_str)
         c2.metric("Predicted Success %", pred_success_pct)
-        c3.metric("Topic Mastery %", mastery_pct_val)
+        c3.metric("Estimated Topic Mastery %", mastery_pct_val)
         c4.metric("Difficulty Tier", diff_tier)
 
         st.success(str(rec.get("explanation", "")))
-        st.caption("Answer controls below simulate an outcome; they do not grade the displayed prompt.")
 
         if has_question_text and data_bytes:
             uploaded_df = load_interactions(BytesIO(data_bytes))
@@ -269,11 +293,16 @@ def main() -> None:
             if question_text.strip():
                 st.markdown("**Question preview**")
                 st.write(question_text)
+                st.caption(
+                    "Question text is shown for context only. This app does not include an answer key "
+                    "and does not grade question text; use the simulation buttons below to step the model."
+                )
             else:
-                st.caption("No question text is available for this item. Upload a question_text column to show the prompt.")
+                st.caption("No question text is available for this item. This app does not grade question text.")
         else:
-            st.caption("This demo dataset contains item IDs, not question text. Upload a question_text column to show real prompts.")
+            st.caption("This demo dataset contains item IDs, not question text. Upload a question_text column to preview prompts (not graded).")
 
+        st.caption("**Simulated response controls** (model demo only — not graded):")
         act1, act2, _ = st.columns([1, 1, 2])
         if act1.button(
             "Simulate: Answered Correct",
@@ -303,21 +332,43 @@ def main() -> None:
             else:
                 st.caption("No interactions simulated yet. Click one of the simulation buttons above.")
 
-        st.subheader("Learning curves")
-        st.caption("These curves reflect the simulated answers in this browser session; they are not population-level learning gains.")
+        st.subheader("Session curves (estimated mastery & simulated outcomes)")
+        st.caption(
+            "These curves plot model-generated mastery estimates and predicted success across simulated answers "
+            "in this browser session — they are model estimates, not measured learning outcomes."
+        )
         curve_left, curve_right = st.columns(2)
         curve_left.plotly_chart(_render_learning_curve(st.session_state["history"]), width="stretch")
         curve_right.plotly_chart(_render_prediction_curve(st.session_state["history"]), width="stretch")
 
     with tab2:
         st.subheader("Held-out student evaluation")
-        st.caption("The model predicts the next response in each held-out learner's sequence, then updates that learner's temporary rating after each response.")
+        st.caption(
+            "Measures next-response prediction and probability calibration on held-out learners (80/20 student split). "
+            "Both Multi-Skill Elo KT and the Adaptive Topic Baseline start from the training-set topic prior and update "
+            "sequentially from the same observed responses. These metrics evaluate predictive fit, not causal learning gains."
+        )
         metrics_df = eval_results.get("metrics_table")
+        stage_df = eval_results.get("stage_metrics_table")
         if isinstance(metrics_df, pd.DataFrame) and not metrics_df.empty:
+            st.markdown("**Overall Held-Out Performance**")
             st.dataframe(metrics_df, width="stretch", hide_index=True)
+
+            if isinstance(stage_df, pd.DataFrame) and not stage_df.empty:
+                st.markdown("**Cold-Start & Sequence Adaptation by Attempt Range**")
+                st.caption(
+                    "Attempt 1 measures cold-start prediction before any learner-specific history; "
+                    "later ranges measure how quickly each model adapts as more responses are observed."
+                )
+                st.dataframe(stage_df, width="stretch", hide_index=True)
+
             st.plotly_chart(_render_calibration_chart(eval_results), width="stretch")
         else:
-            st.warning("Not enough held-out test interactions to compute validation metrics.")
+            eval_msg = str(
+                eval_results.get("eval_status")
+                or "Not enough held-out test interactions to compute validation metrics."
+            )
+            st.warning(eval_msg)
 
 
 if __name__ == "__main__":

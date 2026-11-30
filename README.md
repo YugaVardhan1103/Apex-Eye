@@ -36,14 +36,15 @@ Required columns:
 
 Optional `question_text` shows a prompt preview for a recommended item. Input order is used as the learner's sequence when there is no `order_id` or `timestamp`; if either exists, rows are sorted by it within learner. ASSISTments exports often need column-name mapping before upload. EdNet KT1 raw files need preprocessing into the required columns, including a reliable correctness field.
 
-The loader caps data at 75,000 rows to keep the hosted demo responsive. The evaluation uses an 80/20 student-level split and compares Elo with a topic-accuracy baseline. Metrics are predictive checks, not causal evidence that the recommender improves learning.
+The loader caps data at 75,000 rows to keep the hosted demo responsive. Evaluation uses an 80/20 student-level split and steps sequentially through each held-out learner's interactions, comparing Multi-Skill Elo KT against both a Static Topic Baseline and an Adaptive Topic Baseline that updates from the same observed responses. Results are broken down overall and by attempt range (`Attempt 1` cold-start through `Attempts 16+`) to separate initial prior accuracy from sequence adaptation. All metrics (ROC-AUC, accuracy, Brier score, and calibration curves) measure next-answer prediction and probability calibration, not causal learning gains.
 
 ## What the demo shows
 
 - Fast, struggling, and new learner presets
 - Next-item recommendation with predicted success and an explanation
-- Estimated topic mastery and session interaction history
-- Session learning curves for estimated mastery and predicted success/outcome
-- Held-out evaluation with ROC-AUC, accuracy, Brier score, and calibration curves
+- **Estimated mastery** chart across topics (model-generated Elo estimate, clearly distinct from measured learning outcomes)
+- Simulated response controls (labeled as simulations) and session interaction history
+- Session curves for **estimated mastery** and predicted success vs. simulated outcome
+- Held-out evaluation (overall and by attempt range) with ROC-AUC, accuracy, Brier score, and calibration curves comparing Elo against an adaptive topic-accuracy baseline
 
-The simulator's answer buttons inject correct/incorrect outcomes; they do not grade the displayed prompt. A CSV with only item IDs will not contain question content. The displayed mastery score is an Elo-derived estimate, not a validated probability that a learner has mastered a topic.
+The simulator's answer buttons inject simulated correct/incorrect outcomes; the app does not grade question text (even when `question_text` is provided, it is displayed for context only since no answer key is included). The displayed **estimated mastery** is a model-generated Elo estimate, not a measured learning outcome or a validated probability that a learner has mastered a topic.
