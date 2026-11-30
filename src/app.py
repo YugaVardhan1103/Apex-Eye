@@ -1,5 +1,3 @@
-"""Interactive Streamlit dashboard for ApexEye."""
-
 from __future__ import annotations
 
 import pandas as pd
@@ -29,15 +27,20 @@ def load_and_train() -> tuple[MultiSkillElo, dict[str, object], list[str]]:
 
 
 def _init_session(model: MultiSkillElo, persona_name: str = "New Student") -> None:
-    st.session_state["sim_user_id"] = "LIVE_SIM_USER"
+    user_id = "LIVE_SIM_USER"
+    st.session_state["sim_user_id"] = user_id
     st.session_state["persona"] = persona_name
     st.session_state["attempted_ids"] = set()
     st.session_state["history"] = []
-    model.initialize_student_profile("LIVE_SIM_USER", PERSONA_RATINGS[persona_name])
+    if hasattr(model, "student_topic_ratings") and isinstance(model.student_topic_ratings, dict):
+        model.student_topic_ratings.pop(user_id, None)
+    if hasattr(model, "student_ratings") and isinstance(model.student_ratings, dict):
+        model.student_ratings.pop(user_id, None)
+    model.initialize_student_profile(user_id, PERSONA_RATINGS[persona_name])
 
 
 def _render_mastery_chart(model: MultiSkillElo, user_id: str, topics: list[str]) -> go.Figure:
-    mastery_values = [model.get_mastery_pct(user_id, topic) for topic in topics]
+    mastery_values = [float(model.get_mastery_pct(user_id, topic)) for topic in topics]
     fig = go.Figure(
         go.Bar(
             x=mastery_values,
@@ -71,8 +74,8 @@ def _render_calibration_chart(eval_results: dict[str, object]) -> go.Figure:
     )
     fig.add_trace(
         go.Scatter(
-            x=eval_results["elo_cal_pred"],
-            y=eval_results["elo_cal_true"],
+            x=eval_results.get("elo_cal_pred", []),
+            y=eval_results.get("elo_cal_true", []),
             mode="lines+markers",
             name="Multi-Skill Elo KT",
             line=dict(color="#2E86AB", width=3),
@@ -81,8 +84,8 @@ def _render_calibration_chart(eval_results: dict[str, object]) -> go.Figure:
     )
     fig.add_trace(
         go.Scatter(
-            x=eval_results["base_cal_pred"],
-            y=eval_results["base_cal_true"],
+            x=eval_results.get("base_cal_pred", []),
+            y=eval_results.get("base_cal_true", []),
             mode="lines+markers",
             name="Topic Accuracy Baseline",
             line=dict(color="#E07A5F", width=2),
@@ -99,6 +102,33 @@ def _render_calibration_chart(eval_results: dict[str, object]) -> go.Figure:
     return fig
 
 
+def _record_attempt(
+    model: MultiSkillElo,
+    user_id: str,
+    topic: str,
+    rec: dict[str, object],
+    correct: int,
+) -> None:
+    problem_id = str(rec.get("problem_id", ""))
+    if not problem_id or problem_id == "N/A":
+        return
+    prior_mastery = float(model.get_mastery_pct(user_id, topic))
+    model.update(user_id, problem_id, topic, correct)
+    new_mastery = float(model.get_mastery_pct(user_id, topic))
+    st.session_state["attempted_ids"].add(problem_id)
+    st.session_state["history"].append(
+        {
+            "Step": len(st.session_state["history"]) + 1,
+            "Topic": topic,
+            "Question ID": problem_id,
+            "Difficulty Tier": str(rec.get("difficulty_tier", "unknown")),
+            "Predicted Success": f"{float(rec.get('predicted_success', 0.0)) * 100:.1f}%",
+            "Outcome": "Correct" if correct == 1 else "Wrong",
+            "Mastery Change": f"{prior_mastery:.1f}% -> {new_mastery:.1f}%",
+        }
+    )
+
+
 def main() -> None:
     st.set_page_config(page_title="ApexEye", layout="wide")
     st.title("ApexEye — Adaptive Mastery & Next-Question Recommender")
@@ -113,20 +143,29 @@ def main() -> None:
 
     with tab1:
         st.subheader("Learner Persona Presets")
-        p_col1, p_col2, p_col3, p_col4 = st.columns([1, 1, 1, 2])
-        if p_col1.button("Fast Learner", use_container_width=True):
+        p_col1, p_col2, p_col3, p_col4, p_col5 = st.columns([1, 1, 1, 1, 2])
+        if p_col1.button("Fast Learner", width="stretch"):
             _init_session(model, "Fast Learner")
             st.rerun()
-        if p_col2.button("Struggling Learner", use_container_width=True):
+        if p_col2.button("Struggling Learner", width="stretch"):
             _init_session(model, "Struggling Learner")
             st.rerun()
-        if p_col3.button("New Student", use_container_width=True):
+        if p_col3.button("New Student", width="stretch"):
             _init_session(model, "New Student")
             st.rerun()
-        p_col4.info(f"Active Persona: **{st.session_state['persona']}** | Attempts: **{len(st.session_state['history'])}**")
+        if p_col4.button("Reset Session", width="stretch"):
+            _init_session(model, str(st.session_state.get("persona", "New Student")))
+            st.rerun()
+        p_col5.info(
+            f"Active Persona: **{st.session_state['persona']}** | Attempts: **{len(st.session_state['history'])}**"
+        )
+
+        if not topics:
+            st.warning("No topics available from the trained model.")
+            return
 
         selected_topic = st.selectbox("Select Topic", topics)
-        user_id = st.session_state["sim_user_id"]
+        user_id = str(st.session_state["sim_user_id"])
         candidate_items = model.topic_items.get(selected_topic, [])
 
         rec = recommend_next_question(
@@ -139,69 +178,55 @@ def main() -> None:
         )
 
         st.subheader("Recommended Next Question")
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Question ID", str(rec["problem_id"]))
-        c2.metric("Predicted Success %", f"{float(rec['predicted_success']) * 100:.1f}%")
-        c3.metric("Topic Mastery %", f"{float(rec['mastery_pct']):.1f}%")
-        c4.metric("Difficulty Tier", str(rec["difficulty_tier"]).title())
+        problem_id_str = str(rec.get("problem_id", "N/A"))
+        can_answer = bool(problem_id_str) and problem_id_str != "N/A"
+        pred_success_pct = f"{float(rec.get('predicted_success', 0.0)) * 100:.1f}%" if can_answer else "N/A"
+        mastery_pct_val = f"{float(rec.get('mastery_pct', model.get_mastery_pct(user_id, selected_topic))):.1f}%"
+        diff_tier = str(rec.get("difficulty_tier", "N/A")).title()
 
-        st.success(str(rec["explanation"]))
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Question ID", problem_id_str)
+        c2.metric("Predicted Success %", pred_success_pct)
+        c3.metric("Topic Mastery %", mastery_pct_val)
+        c4.metric("Difficulty Tier", diff_tier)
+
+        st.success(str(rec.get("explanation", "")))
 
         act1, act2, _ = st.columns([1, 1, 2])
-        can_answer = rec["problem_id"] != "N/A"
-        if act1.button("Simulate: Answered Correct", type="primary", disabled=not can_answer, use_container_width=True):
-            prior_mastery = model.get_mastery_pct(user_id, selected_topic)
-            model.update(user_id, str(rec["problem_id"]), selected_topic, 1)
-            new_mastery = model.get_mastery_pct(user_id, selected_topic)
-            st.session_state["attempted_ids"].add(str(rec["problem_id"]))
-            st.session_state["history"].append(
-                {
-                    "Step": len(st.session_state["history"]) + 1,
-                    "Topic": selected_topic,
-                    "Question ID": rec["problem_id"],
-                    "Difficulty Tier": rec["difficulty_tier"],
-                    "Predicted Success": f"{float(rec['predicted_success']) * 100:.1f}%",
-                    "Outcome": "Correct",
-                    "Mastery Change": f"{prior_mastery:.1f}% -> {new_mastery:.1f}%",
-                }
-            )
+        if act1.button(
+            "Simulate: Answered Correct",
+            type="primary",
+            disabled=not can_answer,
+            width="stretch",
+        ):
+            _record_attempt(model, user_id, selected_topic, rec, 1)
             st.rerun()
 
-        if act2.button("Simulate: Answered Wrong", disabled=not can_answer, use_container_width=True):
-            prior_mastery = model.get_mastery_pct(user_id, selected_topic)
-            model.update(user_id, str(rec["problem_id"]), selected_topic, 0)
-            new_mastery = model.get_mastery_pct(user_id, selected_topic)
-            st.session_state["attempted_ids"].add(str(rec["problem_id"]))
-            st.session_state["history"].append(
-                {
-                    "Step": len(st.session_state["history"]) + 1,
-                    "Topic": selected_topic,
-                    "Question ID": rec["problem_id"],
-                    "Difficulty Tier": rec["difficulty_tier"],
-                    "Predicted Success": f"{float(rec['predicted_success']) * 100:.1f}%",
-                    "Outcome": "Wrong",
-                    "Mastery Change": f"{prior_mastery:.1f}% -> {new_mastery:.1f}%",
-                }
-            )
+        if act2.button(
+            "Simulate: Answered Wrong",
+            disabled=not can_answer,
+            width="stretch",
+        ):
+            _record_attempt(model, user_id, selected_topic, rec, 0)
             st.rerun()
 
         left_col, right_col = st.columns([1, 1])
         with left_col:
-            st.plotly_chart(_render_mastery_chart(model, user_id, topics), use_container_width=True)
+            st.plotly_chart(_render_mastery_chart(model, user_id, topics), width="stretch")
         with right_col:
             st.markdown("**Session Interaction History**")
             if st.session_state["history"]:
                 history_df = pd.DataFrame(st.session_state["history"]).iloc[::-1]
-                st.dataframe(history_df, use_container_width=True, hide_index=True)
+                st.dataframe(history_df, width="stretch", hide_index=True)
             else:
                 st.caption("No interactions simulated yet. Click one of the simulation buttons above.")
 
     with tab2:
         st.subheader("Held-Out Test Sequence Evaluation (80/20 Student Split)")
-        metrics_df = eval_results["metrics_table"]
+        metrics_df = eval_results.get("metrics_table")
         if isinstance(metrics_df, pd.DataFrame) and not metrics_df.empty:
-            st.dataframe(metrics_df, use_container_width=True, hide_index=True)
-            st.plotly_chart(_render_calibration_chart(eval_results), use_container_width=True)
+            st.dataframe(metrics_df, width="stretch", hide_index=True)
+            st.plotly_chart(_render_calibration_chart(eval_results), width="stretch")
         else:
             st.warning("Not enough held-out test interactions to compute validation metrics.")
 
