@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+from io import BytesIO
+from copy import deepcopy
 import sys
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -23,27 +25,27 @@ PERSONA_RATINGS = {
 }
 
 
-@st.cache_resource
-def load_and_train() -> tuple[MultiSkillElo, dict[str, object], list[str]]:
-    df = load_interactions()
+@st.cache_resource(show_spinner="Preparing learner model…")
+def load_and_train(data_bytes: bytes | None = None) -> tuple[MultiSkillElo, dict[str, object], list[str], int, bool]:
+    df = load_interactions(BytesIO(data_bytes)) if data_bytes else load_interactions()
     train_df, test_df = split_by_student(df, test_size=0.2, seed=42)
     model = MultiSkillElo(k_student=0.40, k_item=0.15).fit(train_df)
     eval_results = model.evaluate(test_df, n_bins=10)
     topics = sorted(model.topic_items.keys())
-    return model, eval_results, topics
+    has_question_text = "question_text" in df.columns and df["question_text"].str.strip().ne("").any()
+    return model, eval_results, topics, len(df), bool(has_question_text)
 
 
 def _init_session(model: MultiSkillElo, persona_name: str = "New Student") -> None:
     user_id = "LIVE_SIM_USER"
+    session_model = deepcopy(model)
     st.session_state["sim_user_id"] = user_id
     st.session_state["persona"] = persona_name
+    st.session_state["sim_model"] = session_model
     st.session_state["attempted_ids"] = set()
     st.session_state["history"] = []
-    if hasattr(model, "student_topic_ratings") and isinstance(model.student_topic_ratings, dict):
-        model.student_topic_ratings.pop(user_id, None)
-    if hasattr(model, "student_ratings") and isinstance(model.student_ratings, dict):
-        model.student_ratings.pop(user_id, None)
-    model.initialize_student_profile(user_id, PERSONA_RATINGS[persona_name])
+    session_model.student_ratings.pop(user_id, None)
+    session_model.initialize_student_profile(user_id, PERSONA_RATINGS[persona_name])
 
 
 def _render_mastery_chart(model: MultiSkillElo, user_id: str, topics: list[str]) -> go.Figure:
@@ -132,19 +134,79 @@ def _record_attempt(
             "Predicted Success": f"{float(rec.get('predicted_success', 0.0)) * 100:.1f}%",
             "Outcome": "Correct" if correct == 1 else "Wrong",
             "Mastery Change": f"{prior_mastery:.1f}% -> {new_mastery:.1f}%",
+            "Mastery Before": prior_mastery,
+            "Mastery After": new_mastery,
+            "Prediction": float(rec.get("predicted_success", 0.0)),
+            "Correct": correct,
         }
     )
+
+
+def _render_learning_curve(history: list[dict[str, object]]) -> go.Figure:
+    fig = go.Figure()
+    if history:
+        history_df = pd.DataFrame(history)
+        for topic, rows in history_df.groupby("Topic", sort=False):
+            fig.add_trace(go.Scatter(
+                x=rows["Step"], y=rows["Mastery After"], mode="lines+markers", name=str(topic)
+            ))
+    fig.update_layout(
+        title="Learning curve — estimated mastery after each answer",
+        xaxis_title="Attempt",
+        yaxis=dict(title="Estimated mastery (%)", range=[0, 100]),
+        height=340,
+        margin=dict(l=20, r=20, t=50, b=35),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    )
+    return fig
+
+
+def _render_prediction_curve(history: list[dict[str, object]]) -> go.Figure:
+    fig = go.Figure()
+    if history:
+        history_df = pd.DataFrame(history)
+        colors = ["#2E86AB" if int(v) else "#E07A5F" for v in history_df["Correct"]]
+        fig.add_trace(go.Scatter(
+            x=history_df["Step"], y=history_df["Prediction"], mode="lines+markers",
+            marker=dict(color=colors, size=10), name="Predicted success",
+            customdata=history_df["Outcome"],
+            hovertemplate="Attempt %{x}<br>Predicted %{y:.1%}<br>Outcome %{customdata}<extra></extra>",
+        ))
+    fig.add_hline(y=0.72, line_dash="dash", line_color="gray", annotation_text="72% target")
+    fig.update_layout(
+        title="Prediction and outcome by attempt",
+        xaxis_title="Attempt", yaxis=dict(title="Predicted success", range=[0, 1], tickformat=".0%"),
+        height=340, margin=dict(l=20, r=20, t=50, b=35), showlegend=False,
+    )
+    return fig
 
 
 def main() -> None:
     st.set_page_config(page_title="ApexEye", layout="wide")
     st.title("ApexEye — Adaptive Mastery & Next-Question Recommender")
-    st.caption("Multi-Skill Elo Knowledge Tracing with 70-75% Optimal Challenge Zone Selection")
+    st.caption("Personalized practice using topic-level Elo knowledge tracing")
 
-    model, eval_results, topics = load_and_train()
+    with st.sidebar:
+        st.header("Demo data")
+        interaction_file = st.file_uploader(
+            "Upload interaction CSV (optional)", type=["csv"],
+            help="Use columns user_id, problem_id, skill_id, correct. question_text is optional.",
+        )
+        data_bytes = interaction_file.getvalue() if interaction_file else None
+        if st.button("Reload model", width="stretch"):
+            load_and_train.clear()
+            st.rerun()
+
+    model, eval_results, topics, row_count, has_question_text = load_and_train(data_bytes)
+    if data_bytes:
+        st.info(f"Using uploaded interaction data · {row_count:,} valid rows · 80/20 student-level split")
+    else:
+        st.info(f"Using generated demo data · {row_count:,} interactions. This is not real learner evidence.")
 
     if "sim_user_id" not in st.session_state:
         _init_session(model, "New Student")
+    base_model = model
+    model = st.session_state["sim_model"]
 
     tab1, tab2 = st.tabs(["Live Learner Simulator", "Validation & Calibration"])
 
@@ -152,16 +214,16 @@ def main() -> None:
         st.subheader("Learner Persona Presets")
         p_col1, p_col2, p_col3, p_col4, p_col5 = st.columns([1, 1, 1, 1, 2])
         if p_col1.button("Fast Learner", width="stretch"):
-            _init_session(model, "Fast Learner")
+            _init_session(base_model, "Fast Learner")
             st.rerun()
         if p_col2.button("Struggling Learner", width="stretch"):
-            _init_session(model, "Struggling Learner")
+            _init_session(base_model, "Struggling Learner")
             st.rerun()
         if p_col3.button("New Student", width="stretch"):
-            _init_session(model, "New Student")
+            _init_session(base_model, "New Student")
             st.rerun()
         if p_col4.button("Reset Session", width="stretch"):
-            _init_session(model, str(st.session_state.get("persona", "New Student")))
+            _init_session(base_model, str(st.session_state.get("persona", "New Student")))
             st.rerun()
         p_col5.info(
             f"Active Persona: **{st.session_state['persona']}** | Attempts: **{len(st.session_state['history'])}**"
@@ -198,6 +260,19 @@ def main() -> None:
         c4.metric("Difficulty Tier", diff_tier)
 
         st.success(str(rec.get("explanation", "")))
+        st.caption("Answer controls below simulate an outcome; they do not grade the displayed prompt.")
+
+        if has_question_text and data_bytes:
+            uploaded_df = load_interactions(BytesIO(data_bytes))
+            matching = uploaded_df.loc[uploaded_df["problem_id"] == problem_id_str, "question_text"]
+            question_text = matching.iloc[0] if not matching.empty else ""
+            if question_text.strip():
+                st.markdown("**Question preview**")
+                st.write(question_text)
+            else:
+                st.caption("No question text is available for this item. Upload a question_text column to show the prompt.")
+        else:
+            st.caption("This demo dataset contains item IDs, not question text. Upload a question_text column to show real prompts.")
 
         act1, act2, _ = st.columns([1, 1, 2])
         if act1.button(
@@ -228,8 +303,15 @@ def main() -> None:
             else:
                 st.caption("No interactions simulated yet. Click one of the simulation buttons above.")
 
+        st.subheader("Learning curves")
+        st.caption("These curves reflect the simulated answers in this browser session; they are not population-level learning gains.")
+        curve_left, curve_right = st.columns(2)
+        curve_left.plotly_chart(_render_learning_curve(st.session_state["history"]), width="stretch")
+        curve_right.plotly_chart(_render_prediction_curve(st.session_state["history"]), width="stretch")
+
     with tab2:
-        st.subheader("Held-Out Test Sequence Evaluation (80/20 Student Split)")
+        st.subheader("Held-out student evaluation")
+        st.caption("The model predicts the next response in each held-out learner's sequence, then updates that learner's temporary rating after each response.")
         metrics_df = eval_results.get("metrics_table")
         if isinstance(metrics_df, pd.DataFrame) and not metrics_df.empty:
             st.dataframe(metrics_df, width="stretch", hide_index=True)

@@ -1,57 +1,49 @@
 # ApexEye
 
-## Overview
+A small adaptive-practice demo for hackathon problem statement #17. ApexEye uses topic-level Elo knowledge tracing to estimate a learner's current performance and recommend an unattempted item whose predicted success probability is closest to 72%.
 
-**ApexEye** (`apexeye`) is an Illuminati-inspired Adaptive Mastery & Next-Question Recommender built for personalized learning. It models student mastery across multiple skills using **Multi-Skill Elo** knowledge tracing and recommends the next question that targets a **~70–75% predicted success probability** (the Zone of Proximal Development).
-
-## Project Structure
-
-```text
-apexeye/
-├── .gitignore
-├── README.md
-├── requirements.txt
-└── src/
-    ├── __init__.py
-    ├── data_loader.py
-    ├── model.py
-    ├── recommender.py
-    └── app.py
-```
-
-## Local Setup & Run
+## Run locally
 
 ```bash
-git clone https://github.com/<your-username>/apexeye.git
-cd apexeye
 python -m venv .venv
-source .venv/bin/activate
+# Windows: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 streamlit run src/app.py
 ```
 
-On Windows PowerShell:
+Without an uploaded file, the app uses generated demo interactions. This is useful for exploring the interface, but it is not evidence of real-world learning gains.
 
-```powershell
-git clone https://github.com/<your-username>/apexeye.git
-cd apexeye
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-streamlit run src/app.py
-```
+## Deploy on Streamlit Community Cloud
 
-## Supported Datasets
+1. Push this project to a GitHub repository.
+2. In Streamlit Community Cloud, create an app from that repository.
+3. Set the app file to `src/app.py` and use the repository root as the working directory.
+4. Deploy. Dependencies are listed in `requirements.txt`; no API key or secrets are required.
 
-- **ASSISTments 2009–2010** (`data/assistments_2009_2010.csv`)
-- **EdNet KT1** (`data/ednet_kt1.csv` or user interaction CSVs)
-- **Built-in Synthetic Fallback** (generated automatically when no external dataset is provided)
+For reproducible evaluation, commit a small, licensed dataset subset under a project data directory or upload a CSV in the app. Do not commit private student data. The hosted uploader is session-scoped and uploaded data is used in memory.
 
-## Evaluation Metrics
+## Interaction CSV format
 
-Model predictions are evaluated on chronological or held-out student interactions using:
+Required columns:
 
-- **ROC-AUC**
-- **Accuracy**
-- **Brier Score**
-- **Calibration Curve** (predicted probability vs. observed accuracy across probability bins)
+| Column | Meaning |
+| --- | --- |
+| `user_id` | Learner identifier |
+| `problem_id` | Stable question/item identifier |
+| `skill_id` | Topic or skill label |
+| `correct` | 0/1 outcome (values at least 0.5 count as correct) |
+
+Optional `question_text` shows a prompt preview for a recommended item. Input order is used as the learner's sequence when there is no `order_id` or `timestamp`; if either exists, rows are sorted by it within learner. ASSISTments exports often need column-name mapping before upload. EdNet KT1 raw files need preprocessing into the required columns, including a reliable correctness field.
+
+The loader caps data at 75,000 rows to keep the hosted demo responsive. The evaluation uses an 80/20 student-level split and compares Elo with a topic-accuracy baseline. Metrics are predictive checks, not causal evidence that the recommender improves learning.
+
+## What the demo shows
+
+- Fast, struggling, and new learner presets
+- Next-item recommendation with predicted success and an explanation
+- Estimated topic mastery and session interaction history
+- Session learning curves for estimated mastery and predicted success/outcome
+- Held-out evaluation with ROC-AUC, accuracy, Brier score, and calibration curves
+
+The simulator's answer buttons inject correct/incorrect outcomes; they do not grade the displayed prompt. A CSV with only item IDs will not contain question content. The displayed mastery score is an Elo-derived estimate, not a validated probability that a learner has mastered a topic.

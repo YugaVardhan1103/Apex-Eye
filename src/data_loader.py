@@ -68,6 +68,8 @@ def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     """Normalize ASSISTments 2009-2010 or EdNet KT1 DataFrames to standard columns."""
     cols = set(df.columns)
 
+    text_col = next((name for name in ("question_text", "question", "prompt", "item_text") if name in cols), None)
+
     if {"user_id", "problem_id", "skill_id", "correct"}.issubset(cols):
         skill_series = df["skill_id"]
         if "skill_name" in cols:
@@ -109,6 +111,8 @@ def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     out["correct"] = (out["correct"] >= 0.5).astype(int)
     out["user_id"] = out["user_id"].astype(str)
     out["problem_id"] = out["problem_id"].astype(str)
+    if text_col:
+        out["question_text"] = df.loc[out.index, text_col].fillna("").astype(str)
 
     out = out.sort_values(["user_id", "_order"], kind="mergesort").drop(columns=["_order"])
     if len(out) > MAX_ROWS:
@@ -120,7 +124,10 @@ def load_interactions(csv_path: str | Path | None = None) -> pd.DataFrame:
     """Load interaction CSV or fall back to realistic synthetic data."""
     if csv_path is None or str(csv_path).strip() == "":
         return generate_synthetic_data()
-    df = pd.read_csv(csv_path, low_memory=False)
+    if hasattr(csv_path, "read"):
+        df = pd.read_csv(csv_path, low_memory=False)
+    else:
+        df = pd.read_csv(csv_path, low_memory=False)
     return _normalize_dataframe(df)
 
 
