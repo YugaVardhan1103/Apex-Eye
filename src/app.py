@@ -189,55 +189,15 @@ def _render_prediction_curve(history: list[dict[str, object]]) -> go.Figure:
 
 def main() -> None:
     st.set_page_config(page_title="ApexEye", layout="wide")
-    st.markdown(
-        """
-        <style>
-        .stApp { background: #f5f8fc; }
-        [data-testid="stHeader"] { background: rgba(245, 248, 252, 0.85); }
-        [data-testid="stSidebar"] { background: #edf3f8; }
-        .block-container { padding-top: 2rem; padding-bottom: 3rem; }
-        .apex-hero {
-            padding: 1.5rem 1.8rem; margin: 0 0 1rem 0; border-radius: 18px;
-            color: white; background: linear-gradient(120deg, #102b46 0%, #176b78 100%);
-            box-shadow: 0 10px 28px rgba(16, 43, 70, .14);
-        }
-        .apex-kicker { color: #9ee2dc; font-size: .75rem; font-weight: 700;
-            letter-spacing: .14em; text-transform: uppercase; }
-        .apex-hero h1 { color: white; margin: .35rem 0 .3rem 0; font-size: 2.1rem; }
-        .apex-hero p { color: #dbeaf1; margin: 0; font-size: 1rem; }
-        div[data-testid="stMetric"] {
-            background: white; padding: 1rem 1.1rem; border: 1px solid #e3eaf1;
-            border-radius: 14px; box-shadow: 0 3px 12px rgba(16, 43, 70, .04);
-        }
-        div[data-testid="stMetricLabel"] p { color: #526579; }
-        .stButton > button { border-radius: 10px; font-weight: 600; }
-        div[data-testid="stTabs"] button { font-weight: 650; }
-        </style>
-        <div class="apex-hero">
-          <div class="apex-kicker">Adaptive practice · Elo knowledge tracing</div>
-          <h1>ApexEye</h1>
-          <p>Find the next useful question for every learner, one response at a time.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.title("ApexEye — Adaptive Mastery & Next-Question Recommender")
+    st.caption("Personalized practice using topic-level Elo knowledge tracing")
 
     with st.sidebar:
-        st.header("Your data")
-        st.caption("Upload interaction history or explore with the built-in demo dataset.")
+        st.header("Demo data")
         interaction_file = st.file_uploader(
             "Upload interaction CSV (optional)", type=["csv"],
             help="Use columns user_id, problem_id, skill_id, correct. question_text is optional.",
         )
-        with st.expander("CSV format", expanded=False):
-            st.caption("Required columns: user_id, problem_id, skill_id, correct. Add question_text to preview prompts.")
-            st.code(
-                "user_id,problem_id,skill_id,correct\n"
-                "student_1,q1,Algebra,1\n"
-                "student_1,q2,Algebra,0\n"
-                "student_2,q1,Algebra,1",
-                language="csv",
-            )
         data_bytes = interaction_file.getvalue() if interaction_file else None
         dataset_key = hashlib.sha256(data_bytes).hexdigest() if data_bytes is not None else "demo"
         if st.button("Reload model", width="stretch"):
@@ -257,9 +217,9 @@ def main() -> None:
         return
 
     if data_bytes:
-        st.success(f"Using uploaded data · {row_count:,} valid interactions · 80/20 learner split")
+        st.info(f"Using uploaded interaction data · {row_count:,} valid rows · 80/20 student-level split")
     else:
-        st.info(f"Exploring with generated demo data · {row_count:,} interactions · not real learner evidence")
+        st.info(f"Using generated demo data · {row_count:,} interactions. This is not real learner evidence.")
 
     quality_warnings = quality_report.get("warnings")
     if isinstance(quality_warnings, list):
@@ -273,11 +233,10 @@ def main() -> None:
     base_model = model
     model = st.session_state["sim_model"]
 
-    tab1, tab2 = st.tabs(["▶  Practice simulator", "◉  Model evaluation"])
+    tab1, tab2 = st.tabs(["Live Learner Simulator", "Validation & Calibration"])
 
     with tab1:
-        st.subheader("Choose a learner profile")
-        st.caption("Switch profiles to see how the same topic leads to a different next-question recommendation.")
+        st.subheader("Learner Persona Presets")
         p_col1, p_col2, p_col3, p_col4, p_col5 = st.columns([1, 1, 1, 1, 2])
         if p_col1.button("Fast Learner", width="stretch"):
             _init_session(base_model, "Fast Learner")
@@ -312,7 +271,7 @@ def main() -> None:
             target_prob=0.72,
         )
 
-        st.subheader("Recommended next question")
+        st.subheader("Recommended Next Question")
         problem_id_str = str(rec.get("problem_id", "N/A"))
         can_answer = bool(problem_id_str) and problem_id_str != "N/A"
         pred_success_pct = f"{float(rec.get('predicted_success', 0.0)) * 100:.1f}%" if can_answer else "N/A"
