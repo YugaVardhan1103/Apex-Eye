@@ -61,12 +61,11 @@ The loader caps data at 75,000 rows to keep the hosted demo responsive. Evaluati
 
 ## What the demo shows
 
-- **Role-based accounts (`Demo Student` vs. `Demo Teacher`):** One-click sign-in or custom registration backed by SQLite (`data/apexeye.db`). Student accounts view **Live Learner Simulator** and **Validation & Calibration**; Teacher accounts view **Teacher Dashboard**.
+- **Role-based accounts (`Demo Student` vs. restricted `Teacher Access`):** One-click `Demo Student` sign-in (`student_demo`/`student123`) or student self-registration backed by **demo-only** local SQLite (`data/apexeye.db`). Public teacher credentials are not shipped; Teacher Dashboard access requires configuring `TEACHER_ACCESS_CODE` in `st.secrets` or `APEXEYE_TEACHER_CODE` as an environment variable. Do not store real student PII in local SQLite without managed durable storage and an explicit data-retention policy.
+- **Real question bank & objective answer checking:** `data/questions_bank.csv` contains 150 original items across the 5 canonical topics with prompts, choices, and verified answer keys so students can submit actual answers (while keeping demo simulation controls and subjective self-marking/teacher review for open-ended items).
 - **Fast, average, and struggling learner presets** (matching Hard, Medium, and Easy target items) + **Smart Study Mode** (auto-selects the learner's weakest topic).
-- **Next-item recommendation** with predicted success and plain-language explanation.
-- **Subjective question practice & Teacher Grading Queue:** Students can submit written responses against rubrics; teachers score them with partial credit (`0.0`, `0.5`, `1.0`) and feedback, updating student mastery.
-- **Estimated mastery** chart across topics (model-generated Elo estimate, clearly distinct from measured learning outcomes).
-- **Held-out evaluation (overall and by attempt range)** with ROC-AUC, accuracy, Brier score, **ECE**, **Log-Loss**, and calibration curves comparing **Multi-Skill Elo KT** against **BKT Baseline**, **Adaptive Topic Baseline**, and **Static Topic Baseline**.
+- **Document Practice (Separate Practice Mode):** Uploaded PDF, DOCX, and PPTX files run in an isolated session-local practice mode separate from the interaction-trained model and held-out validation metrics.
+- **Held-out predictive evaluation:** Uses fixed Elo (`k_student=0.40, k_item=0.15`) and BKT (`p_learn=0.12, p_guess=0.20, p_slip=0.12`) parameters on an 80/20 student-level split, reporting overall, within-topic attempt-range, and per-topic ROC-AUC, accuracy, Brier score, **ECE**, **Log-Loss**, and calibration curves. All metrics measure predictive fit and calibration, not causal learning gains.
 
 ## Running tests
 

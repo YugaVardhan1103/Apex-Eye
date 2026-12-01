@@ -144,11 +144,11 @@ def render_document_practice_tab(
     message = str(doc_preview.get("message", ""))
     units = doc_preview.get("units", [])
 
-    st.subheader(f"Document-to-Practice Question Bank — {filename}")
+    st.subheader(f"Document-to-Practice (Separate Practice Mode) — {filename}")
     st.caption(
-        "Practice results here reflect your session on document-derived questions and are kept separate "
-        "from held-out model validation metrics. Difficulty values are heuristic estimates based on "
-        "content and structure, not observed student performance, and do not prove learning gains."
+        "Standalone practice mode: uses its own session-local learner estimate isolated from the interaction-trained model "
+        "and held-out validation metrics. Difficulty values are heuristic estimates based on content and structure, "
+        "not observed student performance, and do not prove learning gains."
     )
 
     if status == "error" or not isinstance(units, list) or len(units) == 0:

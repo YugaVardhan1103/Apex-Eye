@@ -199,6 +199,7 @@ class MultiSkillElo:
             return {
                 "metrics_table": pd.DataFrame(),
                 "stage_metrics_table": pd.DataFrame(),
+                "topic_metrics_table": pd.DataFrame(),
                 "eval_status": "No held-out test interactions are available (at least 2 learners are required for a student-level split).",
                 "y_true": np.array([], dtype=int),
                 "y_prob_elo": np.array([], dtype=float),
@@ -213,6 +214,7 @@ class MultiSkillElo:
             return {
                 "metrics_table": pd.DataFrame(),
                 "stage_metrics_table": pd.DataFrame(),
+                "topic_metrics_table": pd.DataFrame(),
                 "eval_status": "Held-out test interactions have no outcome variation (all 0s or all 1s), so ROC-AUC and calibration metrics cannot be computed.",
                 "y_true": np.array([], dtype=int),
                 "y_prob_elo": np.array([], dtype=float),
@@ -230,14 +232,15 @@ class MultiSkillElo:
         sim_base_counts: dict[str, dict[str, list[float]]] = {}
         bkt = SimpleBKT()
         sim_bkt_state: dict[str, dict[str, float]] = {}
-        user_attempt_counts: dict[str, int] = defaultdict(int)
+        topic_attempt_counts: dict[tuple[str, str], int] = defaultdict(int)
 
         y_true: list[int] = []
         y_prob_elo: list[float] = []
         y_prob_bkt: list[float] = []
         y_prob_base: list[float] = []
         y_prob_static_base: list[float] = []
-        attempt_indices: list[int] = []
+        topic_attempt_indices: list[int] = []
+        row_skills: list[str] = []
 
         for row in test_df.itertuples(index=False):
             user_id = str(row.user_id)
@@ -245,8 +248,9 @@ class MultiSkillElo:
             skill_id = str(row.skill_id)
             correct = int(row.correct)
 
-            user_attempt_counts[user_id] += 1
-            attempt_indices.append(user_attempt_counts[user_id])
+            topic_attempt_counts[(user_id, skill_id)] += 1
+            topic_attempt_indices.append(topic_attempt_counts[(user_id, skill_id)])
+            row_skills.append(skill_id)
 
             if user_id not in sim_student_ratings:
                 sim_student_ratings[user_id] = {}
@@ -286,7 +290,8 @@ class MultiSkillElo:
         y_bkt_arr = np.asarray(y_prob_bkt, dtype=float)
         y_base_arr = np.asarray(y_prob_base, dtype=float)
         y_static_arr = np.asarray(y_prob_static_base, dtype=float)
-        attempt_arr = np.asarray(attempt_indices, dtype=int)
+        attempt_arr = np.asarray(topic_attempt_indices, dtype=int)
+        skills_arr = np.asarray(row_skills, dtype=object)
 
         def _compute_scores(y_t: np.ndarray, probs: np.ndarray) -> tuple[float, float, float, float, float]:
             auc = (
@@ -343,10 +348,10 @@ class MultiSkillElo:
         )
 
         attempt_ranges: list[tuple[str, np.ndarray]] = [
-            ("Attempt 1 (Cold-Start)", attempt_arr == 1),
-            ("Attempts 2–5", (attempt_arr >= 2) & (attempt_arr <= 5)),
-            ("Attempts 6–15", (attempt_arr >= 6) & (attempt_arr <= 15)),
-            ("Attempts 16+", attempt_arr >= 16),
+            ("Topic Attempt 1 (Cold-Start)", attempt_arr == 1),
+            ("Topic Attempts 2–3", (attempt_arr >= 2) & (attempt_arr <= 3)),
+            ("Topic Attempts 4–6", (attempt_arr >= 4) & (attempt_arr <= 6)),
+            ("Topic Attempts 7+", attempt_arr >= 7),
         ]
         stage_rows: list[dict[str, object]] = []
         for label, mask in attempt_ranges:
@@ -362,7 +367,7 @@ class MultiSkillElo:
                 s_auc, s_acc, s_brier, s_ece, _ = _compute_scores(y_slice, probs)
                 stage_rows.append(
                     {
-                        "Attempt Range": label,
+                        "Within-Topic Attempt Range": label,
                         "Interactions": n_rows,
                         "Model": model_name,
                         "ROC-AUC": f"{s_auc:.4f}" if not np.isnan(s_auc) else "N/A (single class)",
@@ -372,6 +377,32 @@ class MultiSkillElo:
                     }
                 )
         stage_metrics_table = pd.DataFrame(stage_rows)
+
+        topic_rows: list[dict[str, object]] = []
+        for topic_name in sorted(set(row_skills)):
+            t_mask = skills_arr == topic_name
+            n_t = int(t_mask.sum())
+            if n_t == 0:
+                continue
+            y_t_slice = y_true_arr[t_mask]
+            for model_name, probs in (
+                ("Adaptive Topic Baseline", y_base_arr[t_mask]),
+                ("BKT Baseline", y_bkt_arr[t_mask]),
+                ("Multi-Skill Elo KT", y_elo_arr[t_mask]),
+            ):
+                t_auc, t_acc, t_brier, t_ece, _ = _compute_scores(y_t_slice, probs)
+                topic_rows.append(
+                    {
+                        "Topic": topic_name,
+                        "Interactions": n_t,
+                        "Model": model_name,
+                        "ROC-AUC": f"{t_auc:.4f}" if not np.isnan(t_auc) else "N/A (single class)",
+                        "Accuracy": f"{t_acc:.4f}",
+                        "Brier Score": f"{t_brier:.4f}",
+                        "ECE": f"{t_ece:.4f}",
+                    }
+                )
+        topic_metrics_table = pd.DataFrame(topic_rows)
 
         elo_cal_true, elo_cal_pred = calibration_curve(
             y_true_arr, y_elo_arr, n_bins=n_bins, strategy="uniform"
@@ -386,6 +417,7 @@ class MultiSkillElo:
         return {
             "metrics_table": metrics_table,
             "stage_metrics_table": stage_metrics_table,
+            "topic_metrics_table": topic_metrics_table,
             "eval_status": "",
             "y_true": y_true_arr,
             "y_prob_elo": y_elo_arr,

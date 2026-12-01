@@ -25,7 +25,13 @@ from src.data_loader import (
 )
 from src.doc_preview import extract_document_preview
 from src.model import MultiSkillElo
-from src.store import authenticate_user, init_db, list_practice_events, register_user
+from src.store import (
+    authenticate_user,
+    init_db,
+    list_practice_events,
+    register_user,
+    verify_teacher_access_code,
+)
 from src.ui.charts import inject_custom_styles
 from src.ui.doc_practice_tab import render_document_practice_tab, render_document_preview
 from src.ui.simulator_tab import render_simulator_tab
@@ -49,15 +55,19 @@ def load_and_train(
     list[str],
     int,
     dict[str, str],
+    dict[str, dict[str, object]],
     dict[str, object],
     dict[str, object],
 ]:
     df = load_interactions(BytesIO(data_bytes)) if data_bytes else load_interactions()
     qb_df = load_question_bank()
     alignment_report: dict[str, object] = {}
+    question_bank_map: dict[str, dict[str, object]] = {}
     if qb_df is not None:
         df, alignment_report = align_interactions_to_question_bank(df, qb_df, dict(topic_mapping_items))
         topics = [str(t) for t in alignment_report.get("canonical_topics", [])]  # type: ignore[union-attr]
+        for row in qb_df.to_dict(orient="records"):
+            question_bank_map[str(row["question_id"])] = row
     else:
         topics = []
 
@@ -74,7 +84,16 @@ def load_and_train(
         question_text_map = dict(
             zip(non_empty["problem_id"].astype(str), non_empty["question_text"].astype(str))
         )
-    return model, eval_results, topics, len(df), question_text_map, quality_report, alignment_report
+    return (
+        model,
+        eval_results,
+        topics,
+        len(df),
+        question_text_map,
+        question_bank_map,
+        quality_report,
+        alignment_report,
+    )
 
 
 @st.cache_data(show_spinner="Extracting document preview…")
@@ -107,6 +126,16 @@ def _init_session(model: MultiSkillElo, persona_name: str = "Average Learner") -
                 )
 
 
+def _get_configured_teacher_code() -> str | None:
+    try:
+        secret_val = st.secrets.get("TEACHER_ACCESS_CODE")
+        if secret_val:
+            return str(secret_val)
+    except Exception:
+        pass
+    return None
+
+
 def _render_sidebar_auth() -> None:
     st.header("Account & Role")
     auth_user = st.session_state.get("auth_user")
@@ -118,17 +147,16 @@ def _render_sidebar_auth() -> None:
             st.rerun()
         return
 
-    st.caption("Explore freely, or sign in as a Student/Teacher (demo: `student_demo`/`student123`, `teacher_demo`/`teacher123`).")
-    c_stu, c_tch = st.columns(2)
-    if c_stu.button("Demo Student", key="demo_student_btn", width="stretch"):
+    st.caption(
+        "Demo-only local SQLite auth (`student_demo` / `student123`). "
+        "Do not enter real PII without managed storage and a retention policy."
+    )
+    if st.button("Demo Student", key="demo_student_btn", width="stretch"):
         st.session_state["auth_user"] = {"username": "student_demo", "role": "student", "display_name": "Demo Student"}
         st.session_state.pop("sim_user_id", None)
         st.rerun()
-    if c_tch.button("Demo Teacher", key="demo_teacher_btn", width="stretch"):
-        st.session_state["auth_user"] = {"username": "teacher_demo", "role": "teacher", "display_name": "Demo Teacher"}
-        st.rerun()
 
-    with st.expander("Sign in / Register", expanded=False):
+    with st.expander("Student Sign in / Register", expanded=False):
         mode = st.radio("Mode", ["Sign in", "Register"], horizontal=True, key="auth_mode")
         u_in = st.text_input("Username", key="auth_username")
         p_in = st.text_input("Password", type="password", key="auth_password")
@@ -142,14 +170,28 @@ def _render_sidebar_auth() -> None:
                     st.session_state.pop("sim_user_id", None)
                     st.rerun()
         else:
-            role_in = st.selectbox("Role", ["student", "teacher"], key="auth_role")
             name_in = st.text_input("Display name (optional)", key="auth_display_name")
-            if st.button("Create account", key="auth_register_btn", width="stretch"):
-                ok, msg = register_user(u_in, p_in, role_in, name_in)
+            if st.button("Create student account", key="auth_register_btn", width="stretch"):
+                ok, msg = register_user(u_in, p_in, "student", name_in)
                 if ok:
                     st.success(msg)
                 else:
                     st.error(msg)
+
+    with st.expander("Teacher Access (Restricted)", expanded=False):
+        st.caption(
+            "Teacher accounts and dashboards require a configured `TEACHER_ACCESS_CODE` "
+            "(in `st.secrets` or `APEXEYE_TEACHER_CODE` env var). Public teacher credentials are not shipped."
+        )
+        t_code = st.text_input("Teacher access code", type="password", key="teacher_access_code_input")
+        t_user = st.text_input("Teacher username", value="instructor", key="teacher_username_input")
+        if st.button("Unlock Teacher Dashboard", key="teacher_unlock_btn", width="stretch"):
+            if verify_teacher_access_code(t_code, _get_configured_teacher_code()):
+                clean_t = t_user.strip() or "instructor"
+                st.session_state["auth_user"] = {"username": clean_t, "role": "teacher", "display_name": clean_t}
+                st.rerun()
+            else:
+                st.error("Invalid or unconfigured teacher access code.")
 
 
 def main() -> None:
@@ -208,9 +250,16 @@ def main() -> None:
     dataset_key = f"{dataset_key}:map={hashlib.sha256(str(mapping_items).encode('utf-8')).hexdigest()[:12]}"
 
     try:
-        model, eval_results, topics, row_count, question_text_map, quality_report, alignment_report = load_and_train(
-            interaction_bytes, mapping_items
-        )
+        (
+            model,
+            eval_results,
+            topics,
+            row_count,
+            question_text_map,
+            question_bank_map,
+            quality_report,
+            alignment_report,
+        ) = load_and_train(interaction_bytes, mapping_items)
     except ValueError as exc:
         st.error(f"Uploaded CSV validation failed: {exc}")
         st.info("Fix the CSV columns, upload a different CSV, or switch to **Built-in dataset** in the sidebar.")
@@ -314,6 +363,7 @@ def main() -> None:
             model=model,
             topics=topics,
             question_text_map=question_text_map,
+            question_bank_map=question_bank_map,
             persona_ratings=PERSONA_RATINGS,
             init_session_fn=_init_session,
         )

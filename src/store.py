@@ -1,10 +1,16 @@
-"""SQLite persistence backend for role-based auth, subjective grading, and class analytics."""
+"""Demo-only SQLite persistence backend for auth, subjective grading, and class analytics.
+
+Note: Local SQLite storage (`data/apexeye.db`) is intended for local/hackathon demos only.
+For production deployments with real student data, use managed durable storage (e.g., PostgreSQL
+or Supabase) with encryption at rest and an explicit data-retention policy.
+"""
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
 import hashlib
 import hmac
+import os
 from pathlib import Path
 import secrets
 import sqlite3
@@ -138,13 +144,10 @@ def init_db(db_path: Path | None = None) -> None:
         )
 
         now = _now_iso()
-        demo_users = [
-            ("student_demo", _hash_password("student123"), "student", "Demo Student", now),
-            ("teacher_demo", _hash_password("teacher123"), "teacher", "Demo Teacher", now),
-        ]
-        conn.executemany(
+        # Only seed a demo student account; never ship public teacher credentials.
+        conn.execute(
             "INSERT OR IGNORE INTO users (username, password_hash, role, display_name, created_at) VALUES (?, ?, ?, ?, ?)",
-            demo_users,
+            ("student_demo", _hash_password("student123"), "student", "Demo Student", now),
         )
         conn.executemany(
             """
@@ -176,12 +179,22 @@ def authenticate_user(username: str, password: str, db_path: Path | None = None)
     }
 
 
+def verify_teacher_access_code(provided_code: str, configured_code: str | None = None) -> bool:
+    """Verify an invite/access code before granting teacher registration or access."""
+    expected = (configured_code if configured_code is not None else os.environ.get("APEXEYE_TEACHER_CODE", "")).strip()
+    if not expected:
+        return False
+    return hmac.compare_digest(provided_code.strip(), expected)
+
+
 def register_user(
     username: str,
     password: str,
-    role: str,
+    role: str = "student",
     display_name: str = "",
     db_path: Path | None = None,
+    teacher_code: str = "",
+    configured_teacher_code: str | None = None,
 ) -> tuple[bool, str]:
     init_db(db_path)
     clean_user = username.strip()
@@ -191,6 +204,8 @@ def register_user(
         return False, "Password must be at least 4 characters."
     if role not in {"student", "teacher"}:
         return False, "Role must be 'student' or 'teacher'."
+    if role == "teacher" and not verify_teacher_access_code(teacher_code, configured_teacher_code):
+        return False, "Teacher account creation is restricted and requires a valid APEXEYE_TEACHER_CODE."
     clean_name = display_name.strip() or clean_user
     with _connect(db_path) as conn:
         existing = conn.execute("SELECT 1 FROM users WHERE username = ?", (clean_user,)).fetchone()

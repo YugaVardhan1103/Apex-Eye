@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
+from src.doc_practice import check_objective_answer, has_checkable_answer_key, parse_choices
 from src.model import MultiSkillElo
 from src.recommender import recommend_next_question, recommend_next_topic_and_question
 from src.store import (
@@ -66,6 +67,7 @@ def render_simulator_tab(
     model: MultiSkillElo,
     topics: list[str],
     question_text_map: dict[str, str],
+    question_bank_map: dict[str, dict[str, object]],
     persona_ratings: dict[str, float],
     init_session_fn,
 ) -> None:
@@ -138,25 +140,43 @@ def render_simulator_tab(
 
         st.success(str(rec.get("explanation", "")))
 
-        q_text = question_text_map.get(problem_id_str, "")
-        if q_text.strip():
-            st.markdown("**Question preview**")
-            st.write(q_text)
-            st.caption(
-                "Question text is shown for context only. This app does not include an answer key "
-                "and does not grade question text; use the simulation buttons below to step the model."
-            )
-        else:
-            st.caption("This dataset contains item IDs, not question text. Upload a question_text column to preview prompts (not graded).")
+        if st.session_state.get("sim_last_feedback"):
+            fb_ok, fb_text = st.session_state["sim_last_feedback"]
+            if fb_ok:
+                st.success(fb_text)
+            else:
+                st.warning(fb_text)
 
-        st.caption("**Simulated response controls** (model demo only — not graded):")
+        q_meta = question_bank_map.get(problem_id_str, {})
+        q_text = str(q_meta.get("question_text") or question_text_map.get(problem_id_str, "")).strip()
+        if q_text:
+            st.markdown(f"#### {q_text}")
+        else:
+            st.caption("This dataset contains item IDs, not question text. Upload a `question_text` column to preview prompts.")
+
+        if q_meta and has_checkable_answer_key(q_meta):
+            q_type = str(q_meta.get("question_type", "multiple_choice"))
+            choices = parse_choices(str(q_meta.get("choices", "")), q_type)
+            selected_ans = st.radio(
+                "Submit your answer:",
+                choices,
+                key=f"sim_radio_{problem_id_str}_{len(st.session_state['history'])}",
+            )
+            if st.button("Check Answer & Update Mastery", type="primary", key="sim_check_btn", disabled=not can_answer):
+                score_val, fb_msg = check_objective_answer(q_meta, str(selected_ans))
+                st.session_state["sim_last_feedback"] = (score_val == 1, f"{problem_id_str}: {fb_msg}")
+                _record_attempt(model, user_id, selected_topic, rec, score_val)
+                st.rerun()
+
+        st.caption("**Demo simulation controls** (step the Elo model directly without answering):")
         act1, act2, _ = st.columns([1, 1, 2])
         if act1.button(
             "Simulate: Answered Correct",
-            type="primary",
+            type="secondary" if (q_meta and has_checkable_answer_key(q_meta)) else "primary",
             disabled=not can_answer,
             width="stretch",
         ):
+            st.session_state["sim_last_feedback"] = None
             _record_attempt(model, user_id, selected_topic, rec, 1)
             st.rerun()
 
@@ -165,6 +185,7 @@ def render_simulator_tab(
             disabled=not can_answer,
             width="stretch",
         ):
+            st.session_state["sim_last_feedback"] = None
             _record_attempt(model, user_id, selected_topic, rec, 0)
             st.rerun()
 

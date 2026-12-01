@@ -10,9 +10,7 @@ import pandas as pd
 STANDARD_COLUMNS = ["user_id", "problem_id", "skill_id", "correct"]
 MAX_ROWS = 75000
 DEFAULT_LOCAL_CSV = Path(__file__).resolve().parent.parent / "data" / "student_interactions.csv"
-DOWNLOADS_DEFAULT_CSV = Path("C:/Users/yugav/Downloads/student_interactions.csv")
 DEFAULT_LOCAL_QB = Path(__file__).resolve().parent.parent / "data" / "questions_bank.csv"
-DOWNLOADS_DEFAULT_QB = Path("C:/Users/yugav/Downloads/questions_bank.csv")
 ELO_400_SCALE = 400.0 / float(np.log(10.0))
 SYNTHETIC_TOPICS = [
     "Algebra",
@@ -206,20 +204,16 @@ def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def get_builtin_dataset_path() -> Path | None:
-    """Return the path to the built-in student_interactions.csv if available locally."""
+    """Return the path to the local data/student_interactions.csv if present."""
     if DEFAULT_LOCAL_CSV.exists():
         return DEFAULT_LOCAL_CSV
-    if DOWNLOADS_DEFAULT_CSV.exists():
-        return DOWNLOADS_DEFAULT_CSV
     return None
 
 
 def get_question_bank_path() -> Path | None:
-    """Return the path to questions_bank.csv if available locally."""
+    """Return the path to the repo-bundled data/questions_bank.csv if present."""
     if DEFAULT_LOCAL_QB.exists():
         return DEFAULT_LOCAL_QB
-    if DOWNLOADS_DEFAULT_QB.exists():
-        return DOWNLOADS_DEFAULT_QB
     return None
 
 
@@ -240,6 +234,9 @@ def load_question_bank() -> pd.DataFrame | None:
     )
     if "difficulty_rating" in qb.columns:
         qb["item_difficulty_prior"] = convert_elo_difficulty_to_logit(qb["difficulty_rating"])
+    for col in ("question_type", "question_text", "choices", "answer_key"):
+        if col in qb.columns:
+            qb[col] = qb[col].fillna("").astype(str).str.strip()
     return qb.reset_index(drop=True)
 
 

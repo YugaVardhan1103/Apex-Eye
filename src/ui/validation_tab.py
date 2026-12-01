@@ -11,12 +11,14 @@ from src.ui.charts import render_calibration_chart
 def render_validation_tab(eval_results: dict[str, object]) -> None:
     st.subheader("Held-out student evaluation")
     st.caption(
-        "Measures next-response prediction and probability calibration on held-out learners (80/20 student split). "
-        "Multi-Skill Elo KT, BKT Baseline, and Adaptive Topic Baseline all start from the training-set topic prior "
-        "and update sequentially from the same observed responses. These metrics evaluate predictive fit, not causal learning gains."
+        "Measures next-response prediction and probability calibration on held-out learners (80/20 student split) "
+        "using fixed Elo (k_student=0.40, k_item=0.15) and BKT (p_learn=0.12, p_guess=0.20, p_slip=0.12) parameters. "
+        "All sequential models update per topic from the same observed responses. These metrics evaluate predictive fit "
+        "and calibration, not causal learning gains."
     )
     metrics_df = eval_results.get("metrics_table")
     stage_df = eval_results.get("stage_metrics_table")
+    topic_df = eval_results.get("topic_metrics_table")
     if isinstance(metrics_df, pd.DataFrame) and not metrics_df.empty:
         elo_row = metrics_df.loc[metrics_df["Model"] == "Multi-Skill Elo KT"]
         base_row = metrics_df.loc[metrics_df["Model"] == "Adaptive Topic Baseline"]
@@ -41,12 +43,17 @@ def render_validation_tab(eval_results: dict[str, object]) -> None:
 
         if isinstance(stage_df, pd.DataFrame) and not stage_df.empty:
             with st.container(border=True):
-                st.markdown("**Cold-Start & Sequence Adaptation by Attempt Range**")
+                st.markdown("**Cold-Start & Within-Topic Adaptation by Attempt Range**")
                 st.caption(
-                    "Attempt 1 measures cold-start prediction before any learner-specific history; "
-                    "later ranges measure how quickly each model adapts as more responses are observed."
+                    "Attempt 1 measures cold-start prediction on a learner's first encounter with a topic; "
+                    "later ranges measure per-topic adaptation as more responses in that topic are observed."
                 )
                 st.dataframe(stage_df, width="stretch", hide_index=True)
+
+        if isinstance(topic_df, pd.DataFrame) and not topic_df.empty:
+            with st.container(border=True):
+                st.markdown("**Per-Topic Held-Out Predictive Performance**")
+                st.dataframe(topic_df, width="stretch", hide_index=True)
 
         with st.container(border=True):
             st.plotly_chart(render_calibration_chart(eval_results), width="stretch")

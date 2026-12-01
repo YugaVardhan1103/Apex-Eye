@@ -169,8 +169,17 @@ def test_sqlite_store_auth_and_subjective_flow(tmp_path: Path) -> None:
     db = tmp_path / "test.db"
     init_db(db)
     assert authenticate_user("student_demo", "student123", db) is not None
-    assert authenticate_user("teacher_demo", "teacher123", db) is not None
+    assert authenticate_user("teacher_demo", "teacher123", db) is None
     assert authenticate_user("student_demo", "wrong", db) is None
+
+    # Teacher self-registration must fail without valid access code
+    ok_t_fail, _ = register_user("bad_teacher", "pass123", "teacher", "Bad", db)
+    assert not ok_t_fail
+    ok_t_pass, _ = register_user(
+        "real_teacher", "pass123", "teacher", "Prof", db,
+        teacher_code="SECRET_123", configured_teacher_code="SECRET_123",
+    )
+    assert ok_t_pass
 
     ok, _ = register_user("alice", "pass123", "student", "Alice", db)
     assert ok
@@ -206,8 +215,14 @@ def test_streamlit_app_smoke() -> None:
     assert not at.exception, at.exception
     assert [t.label for t in at.tabs] == ["Live Learner Simulator", "Validation & Calibration"]
 
-    # Sign out, then Demo Teacher sees only Teacher Dashboard
+    # Teacher Dashboard is unlocked only with configured APEXEYE_TEACHER_CODE
+    import os
     next(b for b in at.button if b.label == "Sign out").click().run(timeout=30)
-    next(b for b in at.button if b.label == "Demo Teacher").click().run(timeout=30)
-    assert not at.exception, at.exception
-    assert [t.label for t in at.tabs] == ["Teacher Dashboard"]
+    os.environ["APEXEYE_TEACHER_CODE"] = "TEST_CODE_99"
+    try:
+        next(ti for ti in at.text_input if ti.label == "Teacher access code").set_value("TEST_CODE_99")
+        next(b for b in at.button if b.label == "Unlock Teacher Dashboard").click().run(timeout=30)
+        assert not at.exception, at.exception
+        assert [t.label for t in at.tabs] == ["Teacher Dashboard"]
+    finally:
+        os.environ.pop("APEXEYE_TEACHER_CODE", None)
