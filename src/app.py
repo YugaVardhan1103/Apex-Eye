@@ -279,10 +279,16 @@ def main() -> None:
     is_teacher = isinstance(auth_user, dict) and auth_user.get("role") == "teacher"
     teacher_username = str(auth_user["username"]) if is_teacher and isinstance(auth_user, dict) else "teacher_demo"
 
+    if is_teacher:
+        (tab_teacher,) = st.tabs(["Teacher Dashboard"])
+        with tab_teacher:
+            render_teacher_tab(model=model, topics=topics, teacher_username=teacher_username)
+        return
+
     tab_names: list[str] = []
     if has_document_upload:
         tab_names.append("Document Practice")
-    tab_names.extend(["Live Learner Simulator", "Validation & Calibration", "Teacher Dashboard"])
+    tab_names.extend(["Live Learner Simulator", "Validation & Calibration"])
 
     tabs = st.tabs(tab_names)
     tab_idx = 0
@@ -305,14 +311,6 @@ def main() -> None:
 
     with tabs[tab_idx]:
         render_validation_tab(eval_results)
-    tab_idx += 1
-
-    with tabs[tab_idx]:
-        if is_teacher:
-            render_teacher_tab(model=model, topics=topics, teacher_username=teacher_username)
-        else:
-            st.info("Sign in as **Demo Teacher** in the sidebar (or register a teacher account) to grade subjective responses and view class-wide analytics.")
-            render_teacher_tab(model=model, topics=topics, teacher_username=teacher_username)
 
 
 if __name__ == "__main__":

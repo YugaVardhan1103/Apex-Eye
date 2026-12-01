@@ -195,3 +195,14 @@ def test_streamlit_app_smoke() -> None:
     next(b for b in at.button if b.label == "Simulate: Answered Correct").click().run(timeout=30)
     assert not at.exception, at.exception
     assert len(at.session_state["history"]) == 1
+
+    # Demo Student sees only Live Learner Simulator + Validation & Calibration
+    next(b for b in at.button if b.label == "Demo Student").click().run(timeout=30)
+    assert not at.exception, at.exception
+    assert [t.label for t in at.tabs] == ["Live Learner Simulator", "Validation & Calibration"]
+
+    # Sign out, then Demo Teacher sees only Teacher Dashboard
+    next(b for b in at.button if b.label == "Sign out").click().run(timeout=30)
+    next(b for b in at.button if b.label == "Demo Teacher").click().run(timeout=30)
+    assert not at.exception, at.exception
+    assert [t.label for t in at.tabs] == ["Teacher Dashboard"]
