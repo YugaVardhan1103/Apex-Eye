@@ -13,6 +13,8 @@ from src.store import (
     list_practice_events,
     list_subjective_questions,
     list_subjective_submissions,
+    record_practice_event,
+    reset_demo_activity,
 )
 
 
@@ -31,11 +33,15 @@ def render_teacher_tab(
     all_subs = list_subjective_submissions()
     events = list_practice_events()
 
-    m1, m2, m3, m4 = st.columns(4)
+    m1, m2, m3, m4, m5 = st.columns([1, 1, 1, 1, 1])
     m1.metric("Pending Subjective Reviews", len(pending))
     m2.metric("Total Subjective Submissions", len(all_subs))
     m3.metric("Logged Practice Events", len(events))
     m4.metric("Active Canonical Topics", len(topics))
+    if m5.button("Reset Demo Activity", key="teacher_reset_demo_btn", width="stretch"):
+        reset_demo_activity()
+        st.success("Cleared demo submissions and practice events.")
+        st.rerun()
 
     with st.container(border=True):
         st.markdown("**1. Subjective Grading Queue**")
@@ -72,11 +78,26 @@ def render_teacher_tab(
                             teacher_feedback=feedback,
                             graded_by=teacher_username,
                         )
-                        if graded is not None and "sim_model" in st.session_state:
-                            sim_model: MultiSkillElo = st.session_state["sim_model"]
-                            sim_uid = str(st.session_state.get("sim_user_id", "LIVE_SIM_USER"))
-                            if str(graded["student_id"]) == sim_uid:
-                                sim_model.update(sim_uid, str(graded["question_id"]), str(graded["topic"]), float(score_choice))
+                        if graded is not None:
+                            stu_id = str(graded["student_id"])
+                            q_id = str(graded["question_id"])
+                            q_topic = str(graded["topic"])
+                            pred_p = model.predict_proba(stu_id, q_id, q_topic)
+                            sim_model: MultiSkillElo | None = st.session_state.get("sim_model")
+                            if sim_model is not None and str(st.session_state.get("sim_user_id", "")) == stu_id:
+                                sim_model.update(stu_id, q_id, q_topic, float(score_choice))
+                                mastery_after = sim_model.get_mastery_pct(stu_id, q_topic)
+                            else:
+                                mastery_after = model.get_mastery_pct(stu_id, q_topic)
+                            record_practice_event(
+                                student_id=stu_id,
+                                question_id=q_id,
+                                topic=q_topic,
+                                question_type="subjective",
+                                score=float(score_choice),
+                                predicted_success=pred_p,
+                                mastery_after=mastery_after,
+                            )
                         st.success(f"Submission #{sub_id} graded ({score_choice:.1f}).")
                         st.rerun()
 
@@ -107,7 +128,17 @@ def render_teacher_tab(
             st.caption("No learner profiles available yet.")
 
     with st.container(border=True):
-        st.markdown("**3. Add Subjective Question to Bank**")
+        st.markdown("**3. Recent Student Practice & Graded Activity**")
+        if events:
+            ev_df = pd.DataFrame(events).head(25)[
+                ["created_at", "student_id", "topic", "question_id", "question_type", "score", "mastery_after"]
+            ]
+            st.dataframe(ev_df, width="stretch", hide_index=True)
+        else:
+            st.caption("No live practice events recorded yet.")
+
+    with st.container(border=True):
+        st.markdown("**4. Add Subjective Question to Bank**")
         with st.form("add_subj_form", clear_on_submit=True):
             f1, f2, f3 = st.columns([1, 1, 1])
             new_qid = f1.text_input("Question ID", placeholder="SUBJ_ALG_02")

@@ -25,7 +25,7 @@ from src.data_loader import (
 )
 from src.doc_preview import extract_document_preview
 from src.model import MultiSkillElo
-from src.store import authenticate_user, init_db, register_user
+from src.store import authenticate_user, init_db, list_practice_events, register_user
 from src.ui.charts import inject_custom_styles
 from src.ui.doc_practice_tab import render_document_practice_tab, render_document_preview
 from src.ui.simulator_tab import render_simulator_tab
@@ -95,6 +95,16 @@ def _init_session(model: MultiSkillElo, persona_name: str = "Average Learner") -
     st.session_state["history"] = []
     session_model.student_ratings.pop(user_id, None)
     session_model.initialize_student_profile(user_id, PERSONA_RATINGS[persona_name])
+    if user_id != "LIVE_SIM_USER":
+        # Replay persisted teacher-graded subjective scores so mastery persists across sign-ins.
+        for ev in reversed(list_practice_events(student_id=user_id)):
+            if str(ev.get("question_type")) == "subjective":
+                session_model.update(
+                    user_id,
+                    str(ev["question_id"]),
+                    str(ev["topic"]),
+                    float(ev["score"]),  # type: ignore[arg-type]
+                )
 
 
 def _render_sidebar_auth() -> None:

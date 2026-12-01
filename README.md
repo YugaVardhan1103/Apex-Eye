@@ -61,11 +61,17 @@ The loader caps data at 75,000 rows to keep the hosted demo responsive. Evaluati
 
 ## What the demo shows
 
-- Fast, average, and struggling learner presets (matching Hard, Medium, and Easy target items)
-- Next-item recommendation with predicted success and an explanation
-- **Estimated mastery** chart across topics (model-generated Elo estimate, clearly distinct from measured learning outcomes)
-- Simulated response controls (labeled as simulations) and session interaction history
-- Session curves for **estimated mastery** and predicted success vs. simulated outcome
-- Held-out evaluation (overall and by attempt range) with ROC-AUC, accuracy, Brier score, and calibration curves comparing Elo against an adaptive topic-accuracy baseline
+- **Role-based accounts (`Demo Student` vs. `Demo Teacher`):** One-click sign-in or custom registration backed by SQLite (`data/apexeye.db`). Student accounts view **Live Learner Simulator** and **Validation & Calibration**; Teacher accounts view **Teacher Dashboard**.
+- **Fast, average, and struggling learner presets** (matching Hard, Medium, and Easy target items) + **Smart Study Mode** (auto-selects the learner's weakest topic).
+- **Next-item recommendation** with predicted success and plain-language explanation.
+- **Subjective question practice & Teacher Grading Queue:** Students can submit written responses against rubrics; teachers score them with partial credit (`0.0`, `0.5`, `1.0`) and feedback, updating student mastery.
+- **Estimated mastery** chart across topics (model-generated Elo estimate, clearly distinct from measured learning outcomes).
+- **Held-out evaluation (overall and by attempt range)** with ROC-AUC, accuracy, Brier score, **ECE**, **Log-Loss**, and calibration curves comparing **Multi-Skill Elo KT** against **BKT Baseline**, **Adaptive Topic Baseline**, and **Static Topic Baseline**.
+
+## Running tests
+
+```bash
+python -m pytest -v
+```
 
 The simulator's answer buttons inject simulated correct/incorrect outcomes; the app does not grade question text (even when `question_text` is provided, it is displayed for context only since no answer key is included). The displayed **estimated mastery** is a model-generated Elo estimate, not a measured learning outcome or a validated probability that a learner has mastered a topic.

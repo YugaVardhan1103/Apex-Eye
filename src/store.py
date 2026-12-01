@@ -359,3 +359,12 @@ def list_practice_events(student_id: str | None = None, db_path: Path | None = N
         else:
             rows = conn.execute("SELECT * FROM practice_events ORDER BY id DESC").fetchall()
     return [dict(r) for r in rows]
+
+
+def reset_demo_activity(db_path: Path | None = None) -> None:
+    """Clear subjective submissions and practice events for a fresh demo run."""
+    init_db(db_path)
+    with _connect(db_path) as conn:
+        conn.execute("DELETE FROM subjective_submissions")
+        conn.execute("DELETE FROM practice_events")
+        conn.commit()

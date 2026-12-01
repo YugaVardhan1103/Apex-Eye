@@ -187,6 +187,11 @@ def test_sqlite_store_auth_and_subjective_flow(tmp_path: Path) -> None:
     record_practice_event("alice", "ALG_001", "Algebra", "mcq", 1.0, 0.72, 65.0, db)
     assert len(list_practice_events("alice", db)) == 1
 
+    from src.store import reset_demo_activity
+    reset_demo_activity(db)
+    assert len(list_subjective_submissions(db_path=db)) == 0
+    assert len(list_practice_events(db_path=db)) == 0
+
 
 def test_streamlit_app_smoke() -> None:
     app_path = Path(__file__).resolve().parent.parent / "src" / "app.py"
