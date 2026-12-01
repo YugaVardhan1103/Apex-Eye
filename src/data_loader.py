@@ -199,7 +199,21 @@ def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
     out = out.sort_values(["user_id", "_order"], kind="mergesort").drop(columns=["_order"])
     if len(out) > MAX_ROWS:
-        out = out.iloc[:MAX_ROWS].copy()
+        rng = np.random.default_rng(42)
+        user_counts = out["user_id"].value_counts(sort=False)
+        shuffled_users = np.asarray(user_counts.index, dtype=object).copy()
+        rng.shuffle(shuffled_users)
+        kept_users: list[object] = []
+        running = 0
+        for uid in shuffled_users:
+            cnt = int(user_counts[uid])
+            if running + cnt > MAX_ROWS and kept_users:
+                break
+            kept_users.append(uid)
+            running += cnt
+        out = out[out["user_id"].isin(set(kept_users))].copy()
+        if len(out) > MAX_ROWS:
+            out = out.iloc[:MAX_ROWS].copy()
     return out.reset_index(drop=True)
 
 
@@ -261,38 +275,28 @@ def align_interactions_to_question_bank(
     )
 
     mapping = topic_mapping or {}
-    is_matched = df["problem_id"].isin(qb_topic_map)
+    valid_mapping = {k: v for k, v in mapping.items() if v in canonical_set}
+    excluded_topics = {k for k, v in mapping.items() if v == "__EXCLUDE__"}
+
+    matched_topics = df["problem_id"].map(qb_topic_map)
+    is_matched = matched_topics.notna()
     matched_count = int(is_matched.sum())
 
     unmatched_df = df[~is_matched]
     unmatched_question_ids = sorted(unmatched_df["problem_id"].unique().tolist())
     unmatched_raw_topics = sorted(unmatched_df["skill_id"].unique().tolist())
 
-    keep_indices: list[int] = []
-    aligned_skills: dict[int, str] = {}
-    unmapped_topics_set: set[str] = set()
-    excluded_rows = 0
+    mapped_topics = df["skill_id"].map(valid_mapping)
+    keep_mask = is_matched | mapped_topics.notna()
+    excluded_rows = int((~keep_mask).sum())
+    unmapped_topics = sorted(
+        t for t in unmatched_raw_topics if t not in valid_mapping and t not in excluded_topics
+    )
 
-    for idx, row in df.iterrows():
-        row_idx = int(idx)  # type: ignore[arg-type]
-        qid = str(row["problem_id"])
-        raw_topic = str(row["skill_id"])
-        if qid in qb_topic_map:
-            keep_indices.append(row_idx)
-            aligned_skills[row_idx] = str(qb_topic_map[qid])
-        else:
-            mapped = mapping.get(raw_topic)
-            if mapped and mapped in canonical_set:
-                keep_indices.append(row_idx)
-                aligned_skills[row_idx] = mapped
-            else:
-                excluded_rows += 1
-                if mapped != "__EXCLUDE__":
-                    unmapped_topics_set.add(raw_topic)
-
-    aligned_df = df.loc[keep_indices].copy().reset_index(drop=True)
+    aligned_df = df.loc[keep_mask].copy().reset_index(drop=True)
     if not aligned_df.empty:
-        aligned_df["skill_id"] = [aligned_skills[i] for i in keep_indices]
+        final_topics = matched_topics.loc[keep_mask].fillna(mapped_topics.loc[keep_mask])
+        aligned_df["skill_id"] = final_topics.astype(str).values
         if qb_diff_map:
             qb_priors = aligned_df["problem_id"].map(qb_diff_map)
             if "item_difficulty_prior" in aligned_df.columns:
@@ -306,7 +310,7 @@ def align_interactions_to_question_bank(
         "unmatched_question_ids": unmatched_question_ids,
         "unmatched_raw_topics": unmatched_raw_topics,
         "excluded_rows": excluded_rows,
-        "unmapped_topics": sorted(unmapped_topics_set),
+        "unmapped_topics": unmapped_topics,
     }
     return aligned_df, report
 

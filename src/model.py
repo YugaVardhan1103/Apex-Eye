@@ -236,6 +236,7 @@ class MultiSkillElo:
 
         y_true: list[int] = []
         y_prob_elo: list[float] = []
+        y_prob_item_base: list[float] = []
         y_prob_bkt: list[float] = []
         y_prob_base: list[float] = []
         y_prob_static_base: list[float] = []
@@ -257,9 +258,11 @@ class MultiSkillElo:
                 sim_base_counts[user_id] = {}
                 sim_bkt_state[user_id] = {}
 
-            theta = sim_student_ratings[user_id].get(skill_id, self._get_prior_theta(skill_id))
+            prior_theta = self._get_prior_theta(skill_id)
+            theta = sim_student_ratings[user_id].get(skill_id, prior_theta)
             beta = self.get_item_difficulty(problem_id)
             pred_elo = _sigmoid(theta - beta)
+            pred_item_base = _sigmoid(prior_theta - beta)
 
             static_prior = self.topic_accuracy.get(skill_id, self.global_accuracy)
             if skill_id not in sim_base_counts[user_id]:
@@ -272,6 +275,7 @@ class MultiSkillElo:
 
             y_true.append(correct)
             y_prob_elo.append(pred_elo)
+            y_prob_item_base.append(pred_item_base)
             y_prob_bkt.append(pred_bkt)
             y_prob_base.append(pred_base)
             y_prob_static_base.append(static_prior)
@@ -287,6 +291,7 @@ class MultiSkillElo:
 
         y_true_arr = np.asarray(y_true, dtype=int)
         y_elo_arr = np.asarray(y_prob_elo, dtype=float)
+        y_item_arr = np.asarray(y_prob_item_base, dtype=float)
         y_bkt_arr = np.asarray(y_prob_bkt, dtype=float)
         y_base_arr = np.asarray(y_prob_base, dtype=float)
         y_static_arr = np.asarray(y_prob_static_base, dtype=float)
@@ -307,6 +312,7 @@ class MultiSkillElo:
 
         static_auc, static_acc, static_brier, static_ece, static_ll = _compute_scores(y_true_arr, y_static_arr)
         base_auc, base_acc, base_brier, base_ece, base_ll = _compute_scores(y_true_arr, y_base_arr)
+        item_auc, item_acc, item_brier, item_ece, item_ll = _compute_scores(y_true_arr, y_item_arr)
         bkt_auc, bkt_acc, bkt_brier, bkt_ece, bkt_ll = _compute_scores(y_true_arr, y_bkt_arr)
         elo_auc, elo_acc, elo_brier, elo_ece, elo_ll = _compute_scores(y_true_arr, y_elo_arr)
 
@@ -327,6 +333,14 @@ class MultiSkillElo:
                     "Brier Score": round(base_brier, 4),
                     "ECE": round(base_ece, 4),
                     "Log-Loss": round(base_ll, 4),
+                },
+                {
+                    "Model": "Item-Difficulty Baseline",
+                    "ROC-AUC": round(item_auc, 4),
+                    "Accuracy": round(item_acc, 4),
+                    "Brier Score": round(item_brier, 4),
+                    "ECE": round(item_ece, 4),
+                    "Log-Loss": round(item_ll, 4),
                 },
                 {
                     "Model": "BKT Baseline",

@@ -64,10 +64,15 @@ def load_and_train(
     alignment_report: dict[str, object] = {}
     question_bank_map: dict[str, dict[str, object]] = {}
     if qb_df is not None:
-        df, alignment_report = align_interactions_to_question_bank(df, qb_df, dict(topic_mapping_items))
-        topics = [str(t) for t in alignment_report.get("canonical_topics", [])]  # type: ignore[union-attr]
-        for row in qb_df.to_dict(orient="records"):
-            question_bank_map[str(row["question_id"])] = row
+        has_qb_overlap = bool(df["problem_id"].isin(set(qb_df["question_id"])).any())
+        if data_bytes is None or has_qb_overlap:
+            df, alignment_report = align_interactions_to_question_bank(df, qb_df, dict(topic_mapping_items))
+            topics = [str(t) for t in alignment_report.get("canonical_topics", [])]  # type: ignore[union-attr]
+            for row in qb_df.to_dict(orient="records"):
+                question_bank_map[str(row["question_id"])] = row
+        else:
+            # Uploaded external datasets (e.g., ASSISTments) train directly on their own items and skills.
+            topics = []
     else:
         topics = []
 

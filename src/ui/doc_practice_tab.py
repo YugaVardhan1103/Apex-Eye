@@ -15,7 +15,7 @@ from src.doc_practice import (
     parse_choices,
 )
 from src.model import MultiSkillElo
-from src.recommender import recommend_next_question
+from src.recommender import recommend_next_question, recommend_next_topic_and_question
 from src.ui.charts import render_mastery_chart
 
 
@@ -276,16 +276,44 @@ def render_document_practice_tab(
         else:
             st.warning(fb_text)
 
-    doc_topic = st.selectbox("Practice Topic", doc_topics, key="doc_topic_select")
-    candidate_items = doc_model.topic_items.get(doc_topic, [])
-    rec = recommend_next_question(
-        model=doc_model,
-        user_id=doc_user_id,
-        skill_id=doc_topic,
-        candidate_items=candidate_items,
-        attempted_ids=st.session_state["doc_attempted_ids"],
-        target_prob=0.72,
-    )
+    whole_doc_label = "All topics (whole document)"
+    doc_pool_choice = st.selectbox("Practice Topic", [whole_doc_label, *doc_topics], key="doc_topic_select")
+    attempted_set = set(st.session_state["doc_attempted_ids"])
+    if doc_pool_choice == whole_doc_label:
+        all_pool = [qid for t in doc_topics for qid in doc_model.topic_items.get(t, [])]
+        remaining_all = [qid for qid in all_pool if qid not in attempted_set]
+        if not remaining_all:
+            st.success("Question bank complete! You have answered all questions in this document. Click **Reset Practice** above to start a new round.")
+            left_c, right_c = st.columns([1, 1])
+            with left_c:
+                st.plotly_chart(render_mastery_chart(doc_model, doc_user_id, doc_topics), width="stretch")
+            with right_c:
+                st.markdown("**Document Practice History**")
+                if st.session_state["doc_history"]:
+                    st.dataframe(pd.DataFrame(st.session_state["doc_history"]).iloc[::-1], width="stretch", hide_index=True)
+            return
+        rec = recommend_next_topic_and_question(
+            model=doc_model,
+            user_id=doc_user_id,
+            topics=doc_topics,
+            attempted_ids=attempted_set,
+            target_prob=0.72,
+        )
+        doc_topic = str(rec.get("skill_id", doc_topics[0]))
+    else:
+        doc_topic = doc_pool_choice
+        candidate_items = doc_model.topic_items.get(doc_topic, [])
+        if not [qid for qid in candidate_items if qid not in attempted_set]:
+            st.success(f"All questions in **{doc_topic}** are complete! Switch to **All topics (whole document)** or click **Reset Practice**.")
+            return
+        rec = recommend_next_question(
+            model=doc_model,
+            user_id=doc_user_id,
+            skill_id=doc_topic,
+            candidate_items=candidate_items,
+            attempted_ids=attempted_set,
+            target_prob=0.72,
+        )
 
     rec_qid = str(rec.get("problem_id", "N/A"))
     q_lookup = {str(q["question_id"]): q for q in questions}
@@ -320,9 +348,10 @@ def render_document_practice_tab(
         selected = st.radio(
             "Select your answer:",
             choices,
+            index=None,
             key=f"doc_radio_{rec_qid}_{len(st.session_state['doc_history'])}",
         )
-        if st.button("Check Answer & Continue", type="primary", key="doc_check_btn"):
+        if st.button("Check Answer & Continue", type="primary", key="doc_check_btn", disabled=selected is None):
             correct_val, feedback_msg = check_objective_answer(current_q, str(selected))
             st.session_state["doc_last_feedback"] = (correct_val == 1, f"{rec_qid}: {feedback_msg}")
             _record_doc_attempt(doc_model, doc_user_id, doc_topic, current_q, correct_val, "Answer key")

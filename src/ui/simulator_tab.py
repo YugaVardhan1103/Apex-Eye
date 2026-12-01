@@ -160,9 +160,15 @@ def render_simulator_tab(
             selected_ans = st.radio(
                 "Submit your answer:",
                 choices,
+                index=None,
                 key=f"sim_radio_{problem_id_str}_{len(st.session_state['history'])}",
             )
-            if st.button("Check Answer & Update Mastery", type="primary", key="sim_check_btn", disabled=not can_answer):
+            if st.button(
+                "Check Answer & Update Mastery",
+                type="primary",
+                key="sim_check_btn",
+                disabled=(not can_answer) or (selected_ans is None),
+            ):
                 score_val, fb_msg = check_objective_answer(q_meta, str(selected_ans))
                 st.session_state["sim_last_feedback"] = (score_val == 1, f"{problem_id_str}: {fb_msg}")
                 _record_attempt(model, user_id, selected_topic, rec, score_val)

@@ -105,12 +105,17 @@ def _extract_docx(filename: str, data_bytes: bytes) -> dict[str, object]:
     try:
         doc = Document(BytesIO(data_bytes))
         paragraphs = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+        for table in doc.tables:
+            for row in table.rows:
+                row_cells = [cell.text.strip() for cell in row.cells if cell.text.strip()]
+                if row_cells:
+                    paragraphs.append(" | ".join(row_cells))
         if not paragraphs:
             return _empty_result(
                 filename,
                 "DOCX",
                 "warning",
-                f"No paragraph text was found in '{filename}'.",
+                f"No paragraph or table text was found in '{filename}'.",
             )
         units = [(f"Paragraph {idx}", para) for idx, para in enumerate(paragraphs, start=1)]
         return {

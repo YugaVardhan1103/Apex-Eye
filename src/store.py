@@ -7,6 +7,7 @@ or Supabase) with encryption at rest and an explicit data-retention policy.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import hmac
@@ -14,8 +15,10 @@ import os
 from pathlib import Path
 import secrets
 import sqlite3
+from typing import Iterator
 
 DEFAULT_DB_PATH = Path(__file__).resolve().parent.parent / "data" / "apexeye.db"
+_INITIALIZED_DBS: set[str] = set()
 
 _SEED_SUBJECTIVE_QUESTIONS: list[tuple[str, str, str, str, float]] = [
     (
@@ -56,12 +59,17 @@ _SEED_SUBJECTIVE_QUESTIONS: list[tuple[str, str, str, str, float]] = [
 ]
 
 
-def _connect(db_path: Path | None = None) -> sqlite3.Connection:
+@contextmanager
+def _connect(db_path: Path | None = None) -> Iterator[sqlite3.Connection]:
     path = db_path or DEFAULT_DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), check_same_thread=False)
+    conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
-    return conn
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _hash_password(password: str, salt: str | None = None) -> str:
@@ -83,7 +91,10 @@ def _now_iso() -> str:
 
 
 def init_db(db_path: Path | None = None) -> None:
-    """Create SQLite tables and seed demo accounts and subjective questions."""
+    """Create SQLite tables and seed demo student account and subjective questions once per path."""
+    resolved = str((db_path or DEFAULT_DB_PATH).resolve())
+    if resolved in _INITIALIZED_DBS and Path(resolved).exists():
+        return
     with _connect(db_path) as conn:
         conn.execute(
             """
@@ -144,11 +155,13 @@ def init_db(db_path: Path | None = None) -> None:
         )
 
         now = _now_iso()
-        # Only seed a demo student account; never ship public teacher credentials.
-        conn.execute(
-            "INSERT OR IGNORE INTO users (username, password_hash, role, display_name, created_at) VALUES (?, ?, ?, ?, ?)",
-            ("student_demo", _hash_password("student123"), "student", "Demo Student", now),
-        )
+        # Only seed a demo student account if missing; never ship public teacher credentials.
+        has_demo = conn.execute("SELECT 1 FROM users WHERE username = 'student_demo'").fetchone()
+        if has_demo is None:
+            conn.execute(
+                "INSERT INTO users (username, password_hash, role, display_name, created_at) VALUES (?, ?, ?, ?, ?)",
+                ("student_demo", _hash_password("student123"), "student", "Demo Student", now),
+            )
         conn.executemany(
             """
             INSERT OR IGNORE INTO subjective_questions
@@ -157,7 +170,7 @@ def init_db(db_path: Path | None = None) -> None:
             """,
             [(qid, topic, prompt, rubric, diff, now) for qid, topic, prompt, rubric, diff in _SEED_SUBJECTIVE_QUESTIONS],
         )
-        conn.commit()
+    _INITIALIZED_DBS.add(resolved)
 
 
 def authenticate_user(username: str, password: str, db_path: Path | None = None) -> dict[str, str] | None:
@@ -200,8 +213,8 @@ def register_user(
     clean_user = username.strip()
     if len(clean_user) < 3:
         return False, "Username must be at least 3 characters."
-    if len(password) < 4:
-        return False, "Password must be at least 4 characters."
+    if len(password) < 8:
+        return False, "Password must be at least 8 characters."
     if role not in {"student", "teacher"}:
         return False, "Role must be 'student' or 'teacher'."
     if role == "teacher" and not verify_teacher_access_code(teacher_code, configured_teacher_code):
@@ -314,19 +327,27 @@ def grade_subjective_submission(
     teacher_feedback: str,
     graded_by: str,
     db_path: Path | None = None,
+    caller_role: str = "teacher",
 ) -> dict[str, object] | None:
+    if caller_role != "teacher":
+        raise PermissionError("Only teacher accounts may grade subjective submissions.")
     init_db(db_path)
     clamped_score = max(0.0, min(1.0, float(score)))
     with _connect(db_path) as conn:
+        existing = conn.execute(
+            "SELECT status FROM subjective_submissions WHERE id = ?",
+            (int(submission_id),),
+        ).fetchone()
+        if existing is None or str(existing["status"]) != "pending":
+            return None
         conn.execute(
             """
             UPDATE subjective_submissions
             SET status = 'graded', score = ?, teacher_feedback = ?, graded_by = ?, graded_at = ?
-            WHERE id = ?
+            WHERE id = ? AND status = 'pending'
             """,
             (clamped_score, teacher_feedback.strip(), graded_by.strip(), _now_iso(), int(submission_id)),
         )
-        conn.commit()
         row = conn.execute("SELECT * FROM subjective_submissions WHERE id = ?", (int(submission_id),)).fetchone()
     return dict(row) if row is not None else None
 

@@ -159,6 +159,23 @@ _EASY_VERBS = (
 )
 
 
+_QUESTION_VERB_RE = re.compile(
+    r"\b(?:solve|find|calculate|compute|what|which|why|how|explain|define|prove|derive|compare|evaluate|determine|true\s+or\s+false|true/false)\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_Q_PREFIX_RE = re.compile(r"^(?:Q(?:uestion)?\s*\d+|Problem\s*\d+)", re.IGNORECASE)
+_INLINE_SPLIT_RE = re.compile(r"\s+(?=(?:\([A-Ea-e]\)|[A-Ea-e][\.\)])\s+\S)")
+
+
+def _expand_inline_choices(line: str) -> list[str]:
+    """Split a line with >= 2 inline options (e.g., '1. Q? A. 1 B. 2') into separate lines."""
+    parts = [p.strip() for p in _INLINE_SPLIT_RE.split(line) if p.strip()]
+    choice_count = sum(1 for p in parts if _CHOICE_LINE_RE.match(p))
+    if choice_count >= 2:
+        return parts
+    return [line]
+
+
 def _infer_topic_and_difficulty(
     prompt: str,
     choices: list[str],
@@ -170,7 +187,7 @@ def _infer_topic_and_difficulty(
     best_topic = "General"
     best_hits = 0
     for topic, keywords in TOPIC_KEYWORDS.items():
-        hits = sum(1 for kw in keywords if kw in combined)
+        hits = sum(1 for kw in keywords if re.search(rf"\b{re.escape(kw)}\b", combined))
         if hits > best_hits:
             best_hits = hits
             best_topic = topic
@@ -248,12 +265,16 @@ def detect_questions_from_units(units: list[tuple[str, str]]) -> list[dict[str, 
                 raw_questions.append(current_q)
             current_q = None
 
+    expanded_lines: list[tuple[str, str]] = []
     for source_ref, text in units:
         for raw_line in text.splitlines():
-            line = raw_line.strip()
-            if not line:
+            stripped = raw_line.strip()
+            if not stripped:
                 continue
+            for sub_line in _expand_inline_choices(stripped):
+                expanded_lines.append((source_ref, sub_line))
 
+    for idx_line, (source_ref, line) in enumerate(expanded_lines):
             if _ANSWER_KEY_HEADER_RE.match(line):
                 _flush_current()
                 in_answer_key_section = True
@@ -290,6 +311,18 @@ def detect_questions_from_units(units: list[tuple[str, str]]) -> list[dict[str, 
 
             q_start_match = _QUESTION_START_RE.match(cleaned_line)
             if q_start_match:
+                next_line = expanded_lines[idx_line + 1][1] if idx_line + 1 < len(expanded_lines) else ""
+                next_is_choice = bool(_CHOICE_LINE_RE.match(next_line))
+                is_likely_q = (
+                    cleaned_line.endswith("?")
+                    or bool(_EXPLICIT_Q_PREFIX_RE.match(cleaned_line))
+                    or bool(_QUESTION_VERB_RE.search(cleaned_line))
+                    or bool(inline_ans)
+                    or next_is_choice
+                )
+                if not is_likely_q:
+                    _flush_current()
+                    continue
                 _flush_current()
                 q_num_match = re.match(r"^(?:Q(?:uestion)?\s*|Problem\s*)?(\d{1,3})", cleaned_line, re.IGNORECASE)
                 q_num = q_num_match.group(1) if q_num_match else ""
@@ -302,8 +335,7 @@ def detect_questions_from_units(units: list[tuple[str, str]]) -> list[dict[str, 
                 }
                 continue
 
-            has_choices = current_q is not None and isinstance(current_q["choices"], list) and len(current_q["choices"]) > 0
-            if cleaned_line.endswith("?") and (current_q is None or has_choices):
+            if cleaned_line.endswith("?"):
                 _flush_current()
                 current_q = {
                     "q_num": "",

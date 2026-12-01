@@ -102,10 +102,14 @@ def test_model_bkt_ece_and_partial_credit() -> None:
     assert set(metrics_df["Model"]) == {
         "Static Topic Baseline",
         "Adaptive Topic Baseline",
+        "Item-Difficulty Baseline",
         "BKT Baseline",
         "Multi-Skill Elo KT",
     }
     assert {"ROC-AUC", "Accuracy", "Brier Score", "ECE", "Log-Loss"}.issubset(metrics_df.columns)
+    elo_auc = float(metrics_df.loc[metrics_df["Model"] == "Multi-Skill Elo KT", "ROC-AUC"].iloc[0])
+    static_auc = float(metrics_df.loc[metrics_df["Model"] == "Static Topic Baseline", "ROC-AUC"].iloc[0])
+    assert elo_auc > static_auc + 0.15
 
     bkt = SimpleBKT()
     p0 = bkt.predict_proba(0.5)
@@ -172,26 +176,32 @@ def test_sqlite_store_auth_and_subjective_flow(tmp_path: Path) -> None:
     assert authenticate_user("teacher_demo", "teacher123", db) is None
     assert authenticate_user("student_demo", "wrong", db) is None
 
-    # Teacher self-registration must fail without valid access code
-    ok_t_fail, _ = register_user("bad_teacher", "pass123", "teacher", "Bad", db)
+    # Teacher self-registration must fail without valid access code; password >= 8 chars
+    ok_short, _ = register_user("alice", "short", "student", "Alice", db)
+    assert not ok_short
+    ok_t_fail, _ = register_user("bad_teacher", "password123", "teacher", "Bad", db)
     assert not ok_t_fail
     ok_t_pass, _ = register_user(
-        "real_teacher", "pass123", "teacher", "Prof", db,
+        "real_teacher", "password123", "teacher", "Prof", db,
         teacher_code="SECRET_123", configured_teacher_code="SECRET_123",
     )
     assert ok_t_pass
 
-    ok, _ = register_user("alice", "pass123", "student", "Alice", db)
+    ok, _ = register_user("alice", "password123", "student", "Alice", db)
     assert ok
-    assert authenticate_user("alice", "pass123", db) is not None
+    assert authenticate_user("alice", "password123", db) is not None
 
     add_subjective_question("SUBJ_T1", "Algebra", "Explain x+1=2", "x=1", 0.0, db)
     assert any(q["question_id"] == "SUBJ_T1" for q in list_subjective_questions("Algebra", db))
 
     sub_id = submit_subjective_answer("alice", "SUBJ_T1", "Algebra", "Explain x+1=2", "x=1", "Subtract 1", db)
     assert len(list_subjective_submissions("pending", db_path=db)) == 1
-    graded = grade_subjective_submission(sub_id, 0.5, "Good start", "teacher_demo", db)
+    with pytest.raises(PermissionError):
+        grade_subjective_submission(sub_id, 1.0, "Nope", "alice", db, caller_role="student")
+    graded = grade_subjective_submission(sub_id, 0.5, "Good start", "real_teacher", db, caller_role="teacher")
     assert graded is not None and graded["score"] == 0.5
+    # Regrading an already-graded submission returns None
+    assert grade_subjective_submission(sub_id, 1.0, "Regrade", "real_teacher", db, caller_role="teacher") is None
 
     record_practice_event("alice", "ALG_001", "Algebra", "mcq", 1.0, 0.72, 65.0, db)
     assert len(list_practice_events("alice", db)) == 1
@@ -200,6 +210,34 @@ def test_sqlite_store_auth_and_subjective_flow(tmp_path: Path) -> None:
     reset_demo_activity(db)
     assert len(list_subjective_submissions(db_path=db)) == 0
     assert len(list_practice_events(db_path=db)) == 0
+
+
+def test_document_worksheet_edge_cases_and_docx_tables() -> None:
+    # [P1] inline choices, [P2] numbered lecture notes ignored, [P3] consecutive '?' split, [P10] DOCX tables
+    d = Document()
+    d.add_paragraph("Lecture notes:")
+    d.add_paragraph("1. Divide the array into halves.")
+    d.add_paragraph("2. Merge the sorted subarrays.")
+    d.add_paragraph("Review questions:")
+    d.add_paragraph("1. Solve 3x = 12. A. 2 B. 4 C. 6 D. 8 Answer: B")
+    d.add_paragraph("2. What is 5 + 7? (a) 10 (b) 11 (c) 12 (d) 13 Answer: C")
+    d.add_paragraph("What is a derivative?")
+    d.add_paragraph("What does the integral of x dx equal?")
+    tbl = d.add_table(rows=1, cols=1)
+    tbl.cell(0, 0).text = "3. Define a linked list?"
+    buf = BytesIO()
+    d.save(buf)
+
+    prev = extract_document_preview("worksheet.docx", buf.getvalue())
+    assert prev["status"] == "ok"
+    qs = detect_questions_from_units(prev["units"])  # type: ignore[arg-type]
+    prompts = [str(q["prompt"]) for q in qs]
+    assert not any("Divide the array" in p for p in prompts), prompts
+    assert not any("Merge the sorted" in p for p in prompts), prompts
+    assert len(qs) == 5, prompts
+    assert has_checkable_answer_key(qs[0]) and qs[0]["answer_key"] == "B"
+    assert has_checkable_answer_key(qs[1]) and qs[1]["answer_key"] == "C"
+    assert any("Define a linked list" in p for p in prompts)
 
 
 def test_streamlit_app_smoke() -> None:
