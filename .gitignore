@@ -9,6 +9,7 @@ env/
 data/*.csv
 !data/questions_bank.csv
 data/*.parquet
+data/*.db
 *.log
 .DS_Store
 .vscode/

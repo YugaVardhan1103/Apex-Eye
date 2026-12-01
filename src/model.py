@@ -6,7 +6,7 @@ from collections import defaultdict
 import numpy as np
 import pandas as pd
 from sklearn.calibration import calibration_curve
-from sklearn.metrics import accuracy_score, brier_score_loss, roc_auc_score
+from sklearn.metrics import accuracy_score, brier_score_loss, log_loss, roc_auc_score
 
 
 def _sigmoid(x: float) -> float:
@@ -17,6 +17,57 @@ def _sigmoid(x: float) -> float:
 def _prob_to_logit(p: float) -> float:
     p_clipped = float(np.clip(p, 0.02, 0.98))
     return float(np.log(p_clipped / (1.0 - p_clipped)))
+
+
+def _compute_ece(y_true: np.ndarray, y_prob: np.ndarray, n_bins: int = 10) -> float:
+    """Compute weighted Expected Calibration Error (ECE) over uniform [0, 1] bins."""
+    if len(y_true) == 0:
+        return float("nan")
+    bins = np.linspace(0.0, 1.0, n_bins + 1)
+    ece = 0.0
+    n_total = float(len(y_true))
+    for i in range(n_bins):
+        lo, hi = bins[i], bins[i + 1]
+        if i == n_bins - 1:
+            mask = (y_prob >= lo) & (y_prob <= hi)
+        else:
+            mask = (y_prob >= lo) & (y_prob < hi)
+        count = int(mask.sum())
+        if count > 0:
+            acc = float(y_true[mask].mean())
+            conf = float(y_prob[mask].mean())
+            ece += (count / n_total) * abs(acc - conf)
+    return float(ece)
+
+
+class SimpleBKT:
+    """Standard 4-parameter Bayesian Knowledge Tracing baseline per topic."""
+
+    def __init__(
+        self,
+        p_learn: float = 0.12,
+        p_guess: float = 0.20,
+        p_slip: float = 0.12,
+    ) -> None:
+        self.p_learn = float(p_learn)
+        self.p_guess = float(p_guess)
+        self.p_slip = float(p_slip)
+
+    def predict_proba(self, p_mastery: float) -> float:
+        p_m = float(np.clip(p_mastery, 0.01, 0.99))
+        return float(p_m * (1.0 - self.p_slip) + (1.0 - p_m) * self.p_guess)
+
+    def update(self, p_mastery: float, correct: int) -> float:
+        p_m = float(np.clip(p_mastery, 0.01, 0.99))
+        if correct == 1:
+            num = p_m * (1.0 - self.p_slip)
+            den = num + (1.0 - p_m) * self.p_guess
+        else:
+            num = p_m * self.p_slip
+            den = num + (1.0 - p_m) * (1.0 - self.p_guess)
+        posterior = num / den if den > 1e-12 else p_m
+        next_mastery = posterior + (1.0 - posterior) * self.p_learn
+        return float(np.clip(next_mastery, 0.01, 0.99))
 
 
 class MultiSkillElo:
@@ -80,16 +131,18 @@ class MultiSkillElo:
         beta = self.get_item_difficulty(problem_id)
         return _sigmoid(theta - beta)
 
-    def update(self, user_id: str, problem_id: str, skill_id: str, correct: int) -> float:
+    def update(self, user_id: str, problem_id: str, skill_id: str, correct: float | int) -> float:
+        """Update learner topic rating and item difficulty from binary or partial-credit score in [0, 1]."""
         if problem_id not in self.item_skills:
             self.item_skills[problem_id] = skill_id
             if problem_id not in self.topic_items[skill_id]:
                 self.topic_items[skill_id].append(problem_id)
 
+        score = float(np.clip(float(correct), 0.0, 1.0))
         theta = self.get_student_rating(user_id, skill_id)
         beta = self.get_item_difficulty(problem_id)
         pred = _sigmoid(theta - beta)
-        error = float(correct) - pred
+        error = score - pred
 
         new_theta = float(np.clip(theta + self.k_student * error, -6.0, 6.0))
         new_beta = float(np.clip(beta - self.k_item * error, -6.0, 6.0))
@@ -175,10 +228,13 @@ class MultiSkillElo:
         # smoothed with a Beta prior centered on the training topic accuracy.
         prior_weight = 2.0
         sim_base_counts: dict[str, dict[str, list[float]]] = {}
+        bkt = SimpleBKT()
+        sim_bkt_state: dict[str, dict[str, float]] = {}
         user_attempt_counts: dict[str, int] = defaultdict(int)
 
         y_true: list[int] = []
         y_prob_elo: list[float] = []
+        y_prob_bkt: list[float] = []
         y_prob_base: list[float] = []
         y_prob_static_base: list[float] = []
         attempt_indices: list[int] = []
@@ -195,6 +251,7 @@ class MultiSkillElo:
             if user_id not in sim_student_ratings:
                 sim_student_ratings[user_id] = {}
                 sim_base_counts[user_id] = {}
+                sim_bkt_state[user_id] = {}
 
             theta = sim_student_ratings[user_id].get(skill_id, self._get_prior_theta(skill_id))
             beta = self.get_item_difficulty(problem_id)
@@ -206,26 +263,32 @@ class MultiSkillElo:
             n_corr, n_att = sim_base_counts[user_id][skill_id]
             pred_base = (static_prior * prior_weight + n_corr) / (prior_weight + n_att)
 
+            p_mastery_bkt = sim_bkt_state[user_id].get(skill_id, float(np.clip(static_prior, 0.05, 0.95)))
+            pred_bkt = bkt.predict_proba(p_mastery_bkt)
+
             y_true.append(correct)
             y_prob_elo.append(pred_elo)
+            y_prob_bkt.append(pred_bkt)
             y_prob_base.append(pred_base)
             y_prob_static_base.append(static_prior)
 
-            # Update both models from the exact same observed response.
+            # Update all sequential models from the exact same observed response.
             error = float(correct) - pred_elo
             sim_student_ratings[user_id][skill_id] = float(
                 np.clip(theta + self.k_student * error, -6.0, 6.0)
             )
             sim_base_counts[user_id][skill_id][0] += float(correct)
             sim_base_counts[user_id][skill_id][1] += 1.0
+            sim_bkt_state[user_id][skill_id] = bkt.update(p_mastery_bkt, correct)
 
         y_true_arr = np.asarray(y_true, dtype=int)
         y_elo_arr = np.asarray(y_prob_elo, dtype=float)
+        y_bkt_arr = np.asarray(y_prob_bkt, dtype=float)
         y_base_arr = np.asarray(y_prob_base, dtype=float)
         y_static_arr = np.asarray(y_prob_static_base, dtype=float)
         attempt_arr = np.asarray(attempt_indices, dtype=int)
 
-        def _compute_scores(y_t: np.ndarray, probs: np.ndarray) -> tuple[float, float, float]:
+        def _compute_scores(y_t: np.ndarray, probs: np.ndarray) -> tuple[float, float, float, float, float]:
             auc = (
                 float(roc_auc_score(y_t, probs))
                 if len(np.unique(y_t)) > 1
@@ -233,11 +296,14 @@ class MultiSkillElo:
             )
             acc = float(accuracy_score(y_t, (probs >= 0.5).astype(int)))
             brier = float(brier_score_loss(y_t, probs))
-            return auc, acc, brier
+            ece = _compute_ece(y_t, probs, n_bins=n_bins)
+            ll = float(log_loss(y_t, np.clip(probs, 1e-6, 1.0 - 1e-6), labels=[0, 1]))
+            return auc, acc, brier, ece, ll
 
-        static_auc, static_acc, static_brier = _compute_scores(y_true_arr, y_static_arr)
-        base_auc, base_acc, base_brier = _compute_scores(y_true_arr, y_base_arr)
-        elo_auc, elo_acc, elo_brier = _compute_scores(y_true_arr, y_elo_arr)
+        static_auc, static_acc, static_brier, static_ece, static_ll = _compute_scores(y_true_arr, y_static_arr)
+        base_auc, base_acc, base_brier, base_ece, base_ll = _compute_scores(y_true_arr, y_base_arr)
+        bkt_auc, bkt_acc, bkt_brier, bkt_ece, bkt_ll = _compute_scores(y_true_arr, y_bkt_arr)
+        elo_auc, elo_acc, elo_brier, elo_ece, elo_ll = _compute_scores(y_true_arr, y_elo_arr)
 
         metrics_table = pd.DataFrame(
             [
@@ -246,18 +312,32 @@ class MultiSkillElo:
                     "ROC-AUC": round(static_auc, 4),
                     "Accuracy": round(static_acc, 4),
                     "Brier Score": round(static_brier, 4),
+                    "ECE": round(static_ece, 4),
+                    "Log-Loss": round(static_ll, 4),
                 },
                 {
                     "Model": "Adaptive Topic Baseline",
                     "ROC-AUC": round(base_auc, 4),
                     "Accuracy": round(base_acc, 4),
                     "Brier Score": round(base_brier, 4),
+                    "ECE": round(base_ece, 4),
+                    "Log-Loss": round(base_ll, 4),
+                },
+                {
+                    "Model": "BKT Baseline",
+                    "ROC-AUC": round(bkt_auc, 4),
+                    "Accuracy": round(bkt_acc, 4),
+                    "Brier Score": round(bkt_brier, 4),
+                    "ECE": round(bkt_ece, 4),
+                    "Log-Loss": round(bkt_ll, 4),
                 },
                 {
                     "Model": "Multi-Skill Elo KT",
                     "ROC-AUC": round(elo_auc, 4),
                     "Accuracy": round(elo_acc, 4),
                     "Brier Score": round(elo_brier, 4),
+                    "ECE": round(elo_ece, 4),
+                    "Log-Loss": round(elo_ll, 4),
                 },
             ]
         )
@@ -276,9 +356,10 @@ class MultiSkillElo:
             y_slice = y_true_arr[mask]
             for model_name, probs in (
                 ("Adaptive Topic Baseline", y_base_arr[mask]),
+                ("BKT Baseline", y_bkt_arr[mask]),
                 ("Multi-Skill Elo KT", y_elo_arr[mask]),
             ):
-                s_auc, s_acc, s_brier = _compute_scores(y_slice, probs)
+                s_auc, s_acc, s_brier, s_ece, _ = _compute_scores(y_slice, probs)
                 stage_rows.append(
                     {
                         "Attempt Range": label,
@@ -287,12 +368,16 @@ class MultiSkillElo:
                         "ROC-AUC": f"{s_auc:.4f}" if not np.isnan(s_auc) else "N/A (single class)",
                         "Accuracy": f"{s_acc:.4f}",
                         "Brier Score": f"{s_brier:.4f}",
+                        "ECE": f"{s_ece:.4f}",
                     }
                 )
         stage_metrics_table = pd.DataFrame(stage_rows)
 
         elo_cal_true, elo_cal_pred = calibration_curve(
             y_true_arr, y_elo_arr, n_bins=n_bins, strategy="uniform"
+        )
+        bkt_cal_true, bkt_cal_pred = calibration_curve(
+            y_true_arr, y_bkt_arr, n_bins=n_bins, strategy="uniform"
         )
         base_cal_true, base_cal_pred = calibration_curve(
             y_true_arr, y_base_arr, n_bins=n_bins, strategy="uniform"
@@ -304,9 +389,12 @@ class MultiSkillElo:
             "eval_status": "",
             "y_true": y_true_arr,
             "y_prob_elo": y_elo_arr,
+            "y_prob_bkt": y_bkt_arr,
             "y_prob_baseline": y_base_arr,
             "elo_cal_true": elo_cal_true,
             "elo_cal_pred": elo_cal_pred,
+            "bkt_cal_true": bkt_cal_true,
+            "bkt_cal_pred": bkt_cal_pred,
             "base_cal_true": base_cal_true,
             "base_cal_pred": base_cal_pred,
         }

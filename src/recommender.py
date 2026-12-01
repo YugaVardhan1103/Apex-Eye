@@ -86,3 +86,38 @@ def recommend_next_question(
         "difficulty_tier": tier,
         "explanation": explanation,
     }
+
+
+def recommend_next_topic_and_question(
+    model: MultiSkillElo,
+    user_id: str,
+    topics: list[str],
+    attempted_ids: set[str] | list[str],
+    target_prob: float = 0.72,
+) -> dict[str, object]:
+    """Select the lowest-mastery topic with available items, then pick its optimal next question."""
+    attempted_set = set(attempted_ids)
+    available_topics = [t for t in topics if model.topic_items.get(t)]
+    if not available_topics:
+        return {
+            "problem_id": "N/A",
+            "skill_id": topics[0] if topics else "General",
+            "predicted_success": 0.5,
+            "mastery_pct": 50.0,
+            "difficulty_tier": "medium",
+            "explanation": "No candidate items are available in any topic.",
+        }
+
+    with_unattempted = [
+        t for t in available_topics if any(item not in attempted_set for item in model.topic_items.get(t, []))
+    ]
+    candidate_topics = with_unattempted if with_unattempted else available_topics
+    best_topic = min(candidate_topics, key=lambda t: model.get_mastery_pct(user_id, t))
+    return recommend_next_question(
+        model=model,
+        user_id=user_id,
+        skill_id=best_topic,
+        candidate_items=model.topic_items.get(best_topic, []),
+        attempted_ids=attempted_set,
+        target_prob=target_prob,
+    )
