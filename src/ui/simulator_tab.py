@@ -148,6 +148,9 @@ def render_simulator_tab(
                 st.warning(fb_text)
 
         q_meta = question_bank_map.get(problem_id_str, {})
+        source_ref = str(q_meta.get("source_ref", "")).strip()
+        if source_ref:
+            st.caption(f"Source: **{source_ref}**")
         q_text = str(q_meta.get("question_text") or question_text_map.get(problem_id_str, "")).strip()
         if q_text:
             st.markdown(f"#### {q_text}")

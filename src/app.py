@@ -23,6 +23,7 @@ from src.data_loader import (
     load_question_bank,
     split_by_student,
 )
+from src.doc_practice import build_practice_model, detect_questions_from_units
 from src.doc_preview import extract_document_preview
 from src.model import MultiSkillElo
 from src.store import (
@@ -33,7 +34,7 @@ from src.store import (
     verify_teacher_access_code,
 )
 from src.ui.charts import inject_custom_styles
-from src.ui.doc_practice_tab import render_document_practice_tab, render_document_preview
+from src.ui.doc_practice_tab import render_document_preview
 from src.ui.simulator_tab import render_simulator_tab
 from src.ui.teacher_tab import render_teacher_tab
 from src.ui.validation_tab import render_validation_tab
@@ -64,17 +65,30 @@ def load_and_train(
     alignment_report: dict[str, object] = {}
     question_bank_map: dict[str, dict[str, object]] = {}
     if qb_df is not None:
+        for row in qb_df.to_dict(orient="records"):
+            question_bank_map[str(row["question_id"])] = row
         match_rate = float(df["problem_id"].isin(set(qb_df["question_id"])).mean()) if not df.empty else 0.0
         if data_bytes is None or match_rate > 0.5:
             df, alignment_report = align_interactions_to_question_bank(df, qb_df, dict(topic_mapping_items))
             topics = [str(t) for t in alignment_report.get("canonical_topics", [])]  # type: ignore[union-attr]
-            for row in qb_df.to_dict(orient="records"):
-                question_bank_map[str(row["question_id"])] = row
         else:
             # Uploaded external datasets (e.g., ASSISTments) train directly on their own items and skills.
             topics = []
     else:
         topics = []
+
+    if {"choices", "answer_key"}.issubset(df.columns):
+        for row in df.drop_duplicates(subset=["problem_id"]).to_dict(orient="records"):
+            pid = str(row["problem_id"])
+            if str(row.get("choices", "")).strip() or str(row.get("answer_key", "")).strip():
+                question_bank_map[pid] = {
+                    "question_id": pid,
+                    "topic": str(row.get("skill_id", "")),
+                    "question_type": str(row.get("question_type", "") or "multiple_choice"),
+                    "question_text": str(row.get("question_text", "")),
+                    "choices": str(row.get("choices", "")),
+                    "answer_key": str(row.get("answer_key", "")),
+                }
 
     quality_report = inspect_data_quality(df)
     train_df, test_df = split_by_student(df, test_size=0.2, seed=42)
@@ -321,6 +335,42 @@ def main() -> None:
 
     if doc_preview is not None:
         render_document_preview(doc_preview)
+        units = doc_preview.get("units", [])
+        if isinstance(units, list) and units and raw_doc_bytes is not None:
+            doc_hash = hashlib.sha256(raw_doc_bytes).hexdigest()
+            if st.session_state.get("doc_sim_hash") != doc_hash:
+                st.session_state["doc_sim_hash"] = doc_hash
+                st.session_state["doc_sim_questions"] = detect_questions_from_units(units)
+            doc_questions: list[dict[str, object]] = st.session_state.get("doc_sim_questions", [])
+            if doc_questions:
+                model = build_practice_model(doc_questions)
+                topics = sorted(model.topic_items.keys())
+                question_bank_map = {
+                    str(q["question_id"]): {
+                        "question_id": str(q["question_id"]),
+                        "topic": str(q.get("topic", "General")),
+                        "question_type": str(q.get("question_type", "open_ended")),
+                        "question_text": str(q.get("prompt", "")),
+                        "choices": str(q.get("choices", "")),
+                        "answer_key": str(q.get("answer_key", "")),
+                        "source_ref": str(q.get("source_ref", "")),
+                    }
+                    for q in doc_questions
+                }
+                question_text_map = {
+                    qid: str(meta["question_text"]) for qid, meta in question_bank_map.items()
+                }
+                dataset_key = f"doc:{doc_hash}"
+                st.success(
+                    f"Loaded {len(doc_questions)} question(s) from `{doc_preview.get('filename', 'document')}` "
+                    "into **Live Learner Simulator** (heuristic difficulty estimates; Validation & Calibration "
+                    "still reflects the interaction dataset)."
+                )
+            else:
+                st.warning(
+                    f"No questions were automatically detected in `{doc_preview.get('filename', 'document')}`. "
+                    "Keeping the active interaction dataset in Live Learner Simulator."
+                )
 
     quality_warnings = quality_report.get("warnings")
     if isinstance(quality_warnings, list):
@@ -334,11 +384,6 @@ def main() -> None:
     base_model = model
     model = st.session_state["sim_model"]
 
-    has_document_upload = (
-        doc_preview is not None
-        and not bool(doc_preview.get("is_interaction_csv"))
-        and str(doc_preview.get("file_type", "")) in {"PDF", "DOCX", "PPTX", "DOC", "PPT"}
-    )
     auth_user = st.session_state.get("auth_user")
     is_teacher = isinstance(auth_user, dict) and auth_user.get("role") == "teacher"
     teacher_username = str(auth_user["username"]) if is_teacher and isinstance(auth_user, dict) else "teacher_demo"
@@ -354,20 +399,9 @@ def main() -> None:
             )
         return
 
-    tab_names: list[str] = []
-    if has_document_upload:
-        tab_names.append("Document Practice")
-    tab_names.extend(["Live Learner Simulator", "Validation & Calibration"])
+    tab1, tab2 = st.tabs(["Live Learner Simulator", "Validation & Calibration"])
 
-    tabs = st.tabs(tab_names)
-    tab_idx = 0
-
-    if has_document_upload and doc_preview is not None:
-        with tabs[tab_idx]:
-            render_document_practice_tab(doc_preview, raw_doc_bytes, PERSONA_RATINGS)
-        tab_idx += 1
-
-    with tabs[tab_idx]:
+    with tab1:
         render_simulator_tab(
             base_model=base_model,
             model=model,
@@ -377,9 +411,8 @@ def main() -> None:
             persona_ratings=PERSONA_RATINGS,
             init_session_fn=_init_session,
         )
-    tab_idx += 1
 
-    with tabs[tab_idx]:
+    with tab2:
         render_validation_tab(eval_results)
 
 

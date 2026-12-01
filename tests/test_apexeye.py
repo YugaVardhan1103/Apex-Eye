@@ -49,12 +49,14 @@ def test_schema_validation_and_elo_conversion() -> None:
 
     df = load_interactions(
         BytesIO(
-            b"student_id,question_id,topic,question_difficulty,correct,timestamp\n"
-            b"S1,Q1,Algebra,1000,1,2026-11-01 09:00:00\n"
-            b"S2,Q2,Probability,1173.7178,0,2026-11-01 09:05:00\n"
+            b"student_id,question_id,topic,question_difficulty,correct,timestamp,question_text,choices,answer_key\n"
+            b"S1,Q1,Algebra,1000,1,2026-11-01 09:00:00,Solve x+1=2,A. 1 | B. 2,A\n"
+            b"S2,Q2,Probability,1173.7178,0,2026-11-01 09:05:00,Coin flip P(H)?,A. 0.5 | B. 0.25,A\n"
         )
     )
     assert len(df) == 2
+    assert df["choices"].iloc[0] == "A. 1 | B. 2"
+    assert df["answer_key"].iloc[0] == "A"
     assert df["item_difficulty_prior"].iloc[0] == pytest.approx(0.0, abs=1e-3)
     assert df["item_difficulty_prior"].iloc[1] == pytest.approx(1.0, abs=1e-2)
     assert convert_elo_difficulty_to_logit(pd.Series([1000.0])).iloc[0] == pytest.approx(0.0, abs=1e-4)
@@ -240,6 +242,16 @@ def test_document_worksheet_edge_cases_and_docx_tables() -> None:
     assert has_checkable_answer_key(qs[0]) and qs[0]["answer_key"] == "B"
     assert has_checkable_answer_key(qs[1]) and qs[1]["answer_key"] == "C"
     assert any("Define a linked list" in p for p in prompts)
+
+    # PPTX-style no-space numbering ("30.Second..."), A]/B] bracket choices, and "Any Doubts???" filler
+    pptx_units = [
+        ("Slide 36", "30.Second & fourth Saturdays and every Sunday is a holiday. How many working days?\nA] 24    B] 23\nC] 22    D] 25"),
+        ("Slide 37", "37\nAny Doubts???"),
+    ]
+    pptx_qs = detect_questions_from_units(pptx_units)
+    assert len(pptx_qs) == 1, pptx_qs
+    assert pptx_qs[0]["question_type"] == "multiple_choice"
+    assert "A. 24" in str(pptx_qs[0]["choices"]) and "B. 23" in str(pptx_qs[0]["choices"])
 
 
 def test_streamlit_app_smoke() -> None:

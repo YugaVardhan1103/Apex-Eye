@@ -120,10 +120,10 @@ TOPIC_KEYWORDS: dict[str, tuple[str, ...]] = {
 }
 
 _QUESTION_START_RE = re.compile(
-    r"^(?:Q(?:uestion)?\s*\d+[\.\):\s]+|Problem\s*\d+[\.\):\s]+|\d{1,3}[\.\)]\s+)(.+)$",
+    r"^(?:Q(?:uestion)?\s*\d+[\.\):\s]+|Problem\s*\d+[\.\):\s]+|\d{1,3}[\.\)]\s*)(.+)$",
     re.IGNORECASE,
 )
-_CHOICE_LINE_RE = re.compile(r"^\(?([A-Ea-e])\)?[\.\):]\s+(.+)$")
+_CHOICE_LINE_RE = re.compile(r"^\(?([A-Ea-e])\)?[\.\):\]]\s*(.+)$")
 _INLINE_ANSWER_RE = re.compile(
     r"(?:^|\s)(?:correct\s+answer|answer|ans|key)\s*[:\-]\s*\(?([A-Ea-e]|true|false)\)?\b",
     re.IGNORECASE,
@@ -164,7 +164,8 @@ _QUESTION_VERB_RE = re.compile(
     re.IGNORECASE,
 )
 _EXPLICIT_Q_PREFIX_RE = re.compile(r"^(?:Q(?:uestion)?\s*\d+|Problem\s*\d+)", re.IGNORECASE)
-_INLINE_SPLIT_RE = re.compile(r"\s+(?=(?:\([A-Ea-e]\)|[A-Ea-e][\.\)])\s+\S)")
+_INLINE_SPLIT_RE = re.compile(r"\s+(?=(?:\([A-Ea-e]\)|[A-Ea-e][\.\)\]])\s*\S)")
+_FILLER_QUESTION_RE = re.compile(r"^(?:any\s+doubts?|questions?|any\s+questions?)\?*$", re.IGNORECASE)
 
 
 def _expand_inline_choices(line: str) -> list[str]:
@@ -336,6 +337,8 @@ def detect_questions_from_units(units: list[tuple[str, str]]) -> list[dict[str, 
                 continue
 
             if cleaned_line.endswith("?"):
+                if _FILLER_QUESTION_RE.match(cleaned_line):
+                    continue
                 _flush_current()
                 current_q = {
                     "q_num": "",

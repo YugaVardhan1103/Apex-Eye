@@ -186,6 +186,9 @@ def _normalize_dataframe(df: pd.DataFrame) -> pd.DataFrame:
 
     if text_col:
         out["question_text"] = df.loc[out.index, text_col].fillna("").astype(str)
+    for opt_col in ("question_type", "choices", "answer_key"):
+        if opt_col in cols:
+            out[opt_col] = df.loc[out.index, opt_col].fillna("").astype(str).str.strip()
     if "question_difficulty" in cols:
         out["item_difficulty_prior"] = convert_elo_difficulty_to_logit(
             df.loc[out.index, "question_difficulty"]
