@@ -22,6 +22,7 @@ def render_teacher_tab(
     model: MultiSkillElo,
     topics: list[str],
     teacher_username: str,
+    caller_role: str,
 ) -> None:
     st.subheader("Teacher Dashboard & Subjective Grading Backend")
     st.caption(
@@ -77,6 +78,7 @@ def render_teacher_tab(
                             score=float(score_choice),
                             teacher_feedback=feedback,
                             graded_by=teacher_username,
+                            caller_role=caller_role,
                         )
                         if graded is not None:
                             stu_id = str(graded["student_id"])

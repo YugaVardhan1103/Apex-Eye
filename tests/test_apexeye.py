@@ -110,6 +110,8 @@ def test_model_bkt_ece_and_partial_credit() -> None:
     elo_auc = float(metrics_df.loc[metrics_df["Model"] == "Multi-Skill Elo KT", "ROC-AUC"].iloc[0])
     static_auc = float(metrics_df.loc[metrics_df["Model"] == "Static Topic Baseline", "ROC-AUC"].iloc[0])
     assert elo_auc > static_auc + 0.15
+    assert "Item-Difficulty Baseline" in set(res["stage_metrics_table"]["Model"])
+    assert "Item-Difficulty Baseline" in set(res["topic_metrics_table"]["Model"])
 
     bkt = SimpleBKT()
     p0 = bkt.predict_proba(0.5)
@@ -197,11 +199,11 @@ def test_sqlite_store_auth_and_subjective_flow(tmp_path: Path) -> None:
     sub_id = submit_subjective_answer("alice", "SUBJ_T1", "Algebra", "Explain x+1=2", "x=1", "Subtract 1", db)
     assert len(list_subjective_submissions("pending", db_path=db)) == 1
     with pytest.raises(PermissionError):
-        grade_subjective_submission(sub_id, 1.0, "Nope", "alice", db, caller_role="student")
-    graded = grade_subjective_submission(sub_id, 0.5, "Good start", "real_teacher", db, caller_role="teacher")
+        grade_subjective_submission(sub_id, 1.0, "Nope", "alice", caller_role="student", db_path=db)
+    graded = grade_subjective_submission(sub_id, 0.5, "Good start", "real_teacher", caller_role="teacher", db_path=db)
     assert graded is not None and graded["score"] == 0.5
     # Regrading an already-graded submission returns None
-    assert grade_subjective_submission(sub_id, 1.0, "Regrade", "real_teacher", db, caller_role="teacher") is None
+    assert grade_subjective_submission(sub_id, 1.0, "Regrade", "real_teacher", caller_role="teacher", db_path=db) is None
 
     record_practice_event("alice", "ALG_001", "Algebra", "mcq", 1.0, 0.72, 65.0, db)
     assert len(list_practice_events("alice", db)) == 1

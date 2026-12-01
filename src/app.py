@@ -64,8 +64,8 @@ def load_and_train(
     alignment_report: dict[str, object] = {}
     question_bank_map: dict[str, dict[str, object]] = {}
     if qb_df is not None:
-        has_qb_overlap = bool(df["problem_id"].isin(set(qb_df["question_id"])).any())
-        if data_bytes is None or has_qb_overlap:
+        match_rate = float(df["problem_id"].isin(set(qb_df["question_id"])).mean()) if not df.empty else 0.0
+        if data_bytes is None or match_rate > 0.5:
             df, alignment_report = align_interactions_to_question_bank(df, qb_df, dict(topic_mapping_items))
             topics = [str(t) for t in alignment_report.get("canonical_topics", [])]  # type: ignore[union-attr]
             for row in qb_df.to_dict(orient="records"):
@@ -343,10 +343,15 @@ def main() -> None:
     is_teacher = isinstance(auth_user, dict) and auth_user.get("role") == "teacher"
     teacher_username = str(auth_user["username"]) if is_teacher and isinstance(auth_user, dict) else "teacher_demo"
 
-    if is_teacher:
+    if is_teacher and isinstance(auth_user, dict):
         (tab_teacher,) = st.tabs(["Teacher Dashboard"])
         with tab_teacher:
-            render_teacher_tab(model=model, topics=topics, teacher_username=teacher_username)
+            render_teacher_tab(
+                model=model,
+                topics=topics,
+                teacher_username=teacher_username,
+                caller_role=str(auth_user["role"]),
+            )
         return
 
     tab_names: list[str] = []

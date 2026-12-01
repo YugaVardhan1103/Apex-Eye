@@ -21,7 +21,9 @@ def render_validation_tab(eval_results: dict[str, object]) -> None:
     topic_df = eval_results.get("topic_metrics_table")
     if isinstance(metrics_df, pd.DataFrame) and not metrics_df.empty:
         elo_row = metrics_df.loc[metrics_df["Model"] == "Multi-Skill Elo KT"]
-        base_row = metrics_df.loc[metrics_df["Model"] == "Adaptive Topic Baseline"]
+        base_row = metrics_df.loc[metrics_df["Model"] == "Item-Difficulty Baseline"]
+        if base_row.empty:
+            base_row = metrics_df.loc[metrics_df["Model"] == "Adaptive Topic Baseline"]
         if not elo_row.empty and not base_row.empty:
             k1, k2, k3, k4 = st.columns(4)
             elo_auc = float(elo_row["ROC-AUC"].iloc[0])
@@ -32,10 +34,10 @@ def render_validation_tab(eval_results: dict[str, object]) -> None:
             base_brier = float(base_row["Brier Score"].iloc[0])
             elo_ece = float(elo_row["ECE"].iloc[0])
             base_ece = float(base_row["ECE"].iloc[0])
-            k1.metric("Multi-Skill Elo ROC-AUC", f"{elo_auc:.4f}", f"{elo_auc - base_auc:+.4f} vs baseline")
-            k2.metric("Multi-Skill Elo Accuracy", f"{elo_acc:.1%}", f"{(elo_acc - base_acc) * 100:+.1f} pp vs baseline")
-            k3.metric("Multi-Skill Elo Brier Score", f"{elo_brier:.4f}", f"{elo_brier - base_brier:+.4f} vs baseline", delta_color="inverse")
-            k4.metric("Multi-Skill Elo ECE", f"{elo_ece:.4f}", f"{elo_ece - base_ece:+.4f} vs baseline", delta_color="inverse")
+            k1.metric("Multi-Skill Elo ROC-AUC", f"{elo_auc:.4f}", f"{elo_auc - base_auc:+.4f} vs item baseline")
+            k2.metric("Multi-Skill Elo Accuracy", f"{elo_acc:.1%}", f"{(elo_acc - base_acc) * 100:+.1f} pp vs item baseline")
+            k3.metric("Multi-Skill Elo Brier Score", f"{elo_brier:.4f}", f"{elo_brier - base_brier:+.4f} vs item baseline", delta_color="inverse")
+            k4.metric("Multi-Skill Elo ECE", f"{elo_ece:.4f}", f"{elo_ece - base_ece:+.4f} vs item baseline", delta_color="inverse")
 
         with st.container(border=True):
             st.markdown("**Overall Held-Out Performance (Elo vs. BKT vs. Baselines)**")

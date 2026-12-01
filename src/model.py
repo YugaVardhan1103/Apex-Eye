@@ -375,6 +375,7 @@ class MultiSkillElo:
             y_slice = y_true_arr[mask]
             for model_name, probs in (
                 ("Adaptive Topic Baseline", y_base_arr[mask]),
+                ("Item-Difficulty Baseline", y_item_arr[mask]),
                 ("BKT Baseline", y_bkt_arr[mask]),
                 ("Multi-Skill Elo KT", y_elo_arr[mask]),
             ):
@@ -401,6 +402,7 @@ class MultiSkillElo:
             y_t_slice = y_true_arr[t_mask]
             for model_name, probs in (
                 ("Adaptive Topic Baseline", y_base_arr[t_mask]),
+                ("Item-Difficulty Baseline", y_item_arr[t_mask]),
                 ("BKT Baseline", y_bkt_arr[t_mask]),
                 ("Multi-Skill Elo KT", y_elo_arr[t_mask]),
             ):

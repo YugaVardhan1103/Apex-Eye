@@ -155,7 +155,8 @@ def init_db(db_path: Path | None = None) -> None:
         )
 
         now = _now_iso()
-        # Only seed a demo student account if missing; never ship public teacher credentials.
+        # Purge any legacy shipped teacher_demo account from existing DBs; never ship public teacher credentials.
+        conn.execute("DELETE FROM users WHERE username = 'teacher_demo'")
         has_demo = conn.execute("SELECT 1 FROM users WHERE username = 'student_demo'").fetchone()
         if has_demo is None:
             conn.execute(
@@ -326,8 +327,8 @@ def grade_subjective_submission(
     score: float,
     teacher_feedback: str,
     graded_by: str,
+    caller_role: str,
     db_path: Path | None = None,
-    caller_role: str = "teacher",
 ) -> dict[str, object] | None:
     if caller_role != "teacher":
         raise PermissionError("Only teacher accounts may grade subjective submissions.")
