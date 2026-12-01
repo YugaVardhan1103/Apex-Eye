@@ -185,42 +185,15 @@ def render_simulator_tab(
                 _record_attempt(model, user_id, selected_topic, rec, score_val)
                 st.rerun()
         elif q_meta and choices:
-            selected_ans = st.radio(
-                "Select an option (no answer key in document — self-mark below):",
+            st.radio(
+                "Select your answer (no answer key in document — use simulation controls below to record outcome):",
                 choices,
                 index=None,
                 key=f"sim_radio_unkeyed_{problem_id_str}_{step_idx}",
             )
             st.caption(
-                "No answer key was found for this question, so correctness cannot be auto-checked. "
-                "Select your answer above and self-mark below."
+                "No answer key was found for this MCQ (add one under **Review / Edit Extracted Document Questions** below for auto-checking)."
             )
-            sm1, sm2, _ = st.columns([1, 1, 2])
-            if sm1.button(
-                "Self-mark: Correct",
-                type="primary",
-                key="sim_unkeyed_correct",
-                disabled=(not can_answer) or (selected_ans is None),
-                width="stretch",
-            ):
-                st.session_state["sim_last_feedback"] = (
-                    True,
-                    f"{problem_id_str}: Recorded '{selected_ans}' as Correct (self-marked).",
-                )
-                _record_attempt(model, user_id, selected_topic, rec, 1)
-                st.rerun()
-            if sm2.button(
-                "Self-mark: Incorrect",
-                key="sim_unkeyed_wrong",
-                disabled=(not can_answer) or (selected_ans is None),
-                width="stretch",
-            ):
-                st.session_state["sim_last_feedback"] = (
-                    False,
-                    f"{problem_id_str}: Recorded '{selected_ans}' as Incorrect (self-marked).",
-                )
-                _record_attempt(model, user_id, selected_topic, rec, 0)
-                st.rerun()
         elif q_meta and q_text:
             _, rubric_text = build_theory_rubric(q_meta)
             st.caption(rubric_text)
