@@ -19,6 +19,10 @@ from src.recommender import recommend_next_question, recommend_next_topic_and_qu
 from src.ui.charts import render_mastery_chart
 
 
+_MAX_INITIAL_SECTIONS = 3
+_MAX_CHARS_PER_SECTION = 400
+
+
 def render_document_preview(doc_preview: dict[str, object]) -> None:
     filename = str(doc_preview.get("filename", "uploaded_file"))
     file_type = str(doc_preview.get("file_type", "FILE"))
@@ -28,7 +32,12 @@ def render_document_preview(doc_preview: dict[str, object]) -> None:
     sections = doc_preview.get("sections", [])
     preview_df = doc_preview.get("preview_df")
 
-    with st.expander(f"Document preview — {filename} ({file_type})", expanded=True):
+    is_long_doc = isinstance(sections, list) and (
+        len(sections) > _MAX_INITIAL_SECTIONS
+        or any(len(str(content)) > _MAX_CHARS_PER_SECTION for _, content in sections)
+    )
+
+    with st.expander(f"Document preview — {filename} ({file_type})", expanded=not is_long_doc):
         st.caption(
             "Read-only document preview. The recommender has not generated or graded questions "
             "from this file; the active interaction model remains below."
@@ -50,9 +59,27 @@ def render_document_preview(doc_preview: dict[str, object]) -> None:
                 st.dataframe(preview_df, width="stretch", hide_index=True)
 
         if isinstance(sections, list) and sections:
-            for label, content in sections:
+            toggle_key = f"doc_preview_show_all_{filename}"
+            show_all = bool(st.session_state.get(toggle_key, False))
+            displayed_sections = sections if (show_all or not is_long_doc) else sections[:_MAX_INITIAL_SECTIONS]
+
+            for label, content in displayed_sections:
+                content_str = str(content)
+                if not show_all and is_long_doc and len(content_str) > _MAX_CHARS_PER_SECTION:
+                    content_str = content_str[:_MAX_CHARS_PER_SECTION].rstrip() + "…"
                 st.markdown(f"**{label}**")
-                st.text(str(content))
+                st.text(content_str)
+
+            if is_long_doc:
+                if not show_all:
+                    st.caption(f"Showing initial preview ({len(displayed_sections)} of {len(sections)} section(s)).")
+                    if st.button("Show more", key=f"doc_preview_more_{filename}"):
+                        st.session_state[toggle_key] = True
+                        st.rerun()
+                else:
+                    if st.button("Show less", key=f"doc_preview_less_{filename}"):
+                        st.session_state[toggle_key] = False
+                        st.rerun()
 
 
 def _init_doc_practice_session(

@@ -157,14 +157,16 @@ def render_simulator_tab(
         else:
             st.caption("This dataset contains item IDs, not question text. Upload a `question_text` column to preview prompts.")
 
+        q_type = str(q_meta.get("question_type", "multiple_choice")) if q_meta else ""
+        choices = parse_choices(str(q_meta.get("choices", "")), q_type) if q_meta else []
+        step_idx = len(st.session_state["history"])
+
         if q_meta and has_checkable_answer_key(q_meta):
-            q_type = str(q_meta.get("question_type", "multiple_choice"))
-            choices = parse_choices(str(q_meta.get("choices", "")), q_type)
             selected_ans = st.radio(
                 "Submit your answer:",
                 choices,
                 index=None,
-                key=f"sim_radio_{problem_id_str}_{len(st.session_state['history'])}",
+                key=f"sim_radio_{problem_id_str}_{step_idx}",
             )
             if st.button(
                 "Check Answer & Update Mastery",
@@ -176,12 +178,76 @@ def render_simulator_tab(
                 st.session_state["sim_last_feedback"] = (score_val == 1, f"{problem_id_str}: {fb_msg}")
                 _record_attempt(model, user_id, selected_topic, rec, score_val)
                 st.rerun()
+        elif q_meta and choices:
+            selected_ans = st.radio(
+                "Select an option (no answer key in document — self-mark below):",
+                choices,
+                index=None,
+                key=f"sim_radio_unkeyed_{problem_id_str}_{step_idx}",
+            )
+            st.caption(
+                "No answer key was found for this question, so correctness cannot be auto-checked. "
+                "Select your answer above and self-mark below."
+            )
+            sm1, sm2, _ = st.columns([1, 1, 2])
+            if sm1.button(
+                "Self-mark: Correct",
+                type="primary",
+                key="sim_unkeyed_correct",
+                disabled=(not can_answer) or (selected_ans is None),
+                width="stretch",
+            ):
+                st.session_state["sim_last_feedback"] = (
+                    True,
+                    f"{problem_id_str}: Recorded '{selected_ans}' as Correct (self-marked).",
+                )
+                _record_attempt(model, user_id, selected_topic, rec, 1)
+                st.rerun()
+            if sm2.button(
+                "Self-mark: Incorrect",
+                key="sim_unkeyed_wrong",
+                disabled=(not can_answer) or (selected_ans is None),
+                width="stretch",
+            ):
+                st.session_state["sim_last_feedback"] = (
+                    False,
+                    f"{problem_id_str}: Recorded '{selected_ans}' as Incorrect (self-marked).",
+                )
+                _record_attempt(model, user_id, selected_topic, rec, 0)
+                st.rerun()
+        elif q_meta and q_text:
+            theory_key = f"sim_theory_saved_{problem_id_str}_{step_idx}"
+            theory_resp = st.text_area(
+                "Your theory / written answer",
+                key=f"sim_theory_input_{problem_id_str}_{step_idx}",
+                height=100,
+                placeholder="Write your explanation or solution here...",
+            )
+            if st.button("Save & Submit Answer", key="sim_theory_submit_btn", disabled=not can_answer):
+                if not theory_resp.strip():
+                    st.error("Please enter a written answer before submitting.")
+                else:
+                    st.session_state[theory_key] = theory_resp.strip()
+            if st.session_state.get(theory_key):
+                st.info(f"**Submitted answer:** {st.session_state[theory_key]}")
+            st.caption(
+                "Open-ended theory answers are not auto-graded. Submit your response above, then self-mark below."
+            )
+            tm1, tm2, _ = st.columns([1, 1, 2])
+            if tm1.button("Self-mark: Correct", type="primary", key="sim_theory_correct", disabled=not can_answer, width="stretch"):
+                st.session_state["sim_last_feedback"] = (True, f"{problem_id_str}: Theory response marked Correct (self-marked).")
+                _record_attempt(model, user_id, selected_topic, rec, 1)
+                st.rerun()
+            if tm2.button("Self-mark: Incorrect", key="sim_theory_wrong", disabled=not can_answer, width="stretch"):
+                st.session_state["sim_last_feedback"] = (False, f"{problem_id_str}: Theory response marked Incorrect (self-marked).")
+                _record_attempt(model, user_id, selected_topic, rec, 0)
+                st.rerun()
 
         st.caption("**Demo simulation controls** (step the Elo model directly without answering):")
         act1, act2, _ = st.columns([1, 1, 2])
         if act1.button(
             "Simulate: Answered Correct",
-            type="secondary" if (q_meta and has_checkable_answer_key(q_meta)) else "primary",
+            type="secondary" if q_meta else "primary",
             disabled=not can_answer,
             width="stretch",
         ):
@@ -197,6 +263,24 @@ def render_simulator_tab(
             st.session_state["sim_last_feedback"] = None
             _record_attempt(model, user_id, selected_topic, rec, 0)
             st.rerun()
+
+    if st.session_state.get("doc_sim_questions") is not None and source_ref:
+        from src.ui.doc_practice_tab import _normalize_edited_questions
+        with st.expander("Review / Edit Extracted Document Questions", expanded=False):
+            st.caption("Fix any missing choices, topics, or answer keys below and click Apply.")
+            doc_qs = st.session_state["doc_sim_questions"]
+            cols = ["question_id", "source_ref", "topic", "question_type", "estimated_difficulty", "prompt", "choices", "answer_key"]
+            edited_df = st.data_editor(
+                pd.DataFrame(doc_qs)[cols] if doc_qs else pd.DataFrame(columns=cols),
+                num_rows="dynamic",
+                width="stretch",
+                hide_index=True,
+                key="sim_doc_bank_editor",
+            )
+            if st.button("Apply Question Bank Edits", key="sim_doc_apply_btn", type="primary"):
+                st.session_state["doc_sim_questions"] = _normalize_edited_questions(edited_df)
+                st.session_state.pop("active_dataset_key", None)
+                st.rerun()
 
     with st.expander("Subjective Question Practice (Submit to Teacher Grading Queue)", expanded=False):
         subj_questions = list_subjective_questions(topic=selected_topic)
