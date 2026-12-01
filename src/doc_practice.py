@@ -451,6 +451,65 @@ def check_objective_answer(question: dict[str, object], selected_choice: str) ->
     return (1 if is_correct else 0), msg
 
 
+_STOPWORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "what", "which", "when",
+    "where", "how", "why", "explain", "define", "describe", "compare", "between",
+    "into", "your", "are", "was", "were", "have", "has", "does", "not", "can",
+    "about", "using", "give", "example", "examples", "write", "short", "note",
+}
+
+
+def build_theory_rubric(question: dict[str, object]) -> tuple[list[str], str]:
+    """Derive transparent evaluation keywords and rubric text for a theory question."""
+    ref_text = str(question.get("answer_key", "")).strip()
+    prompt_text = str(question.get("prompt", "")).strip()
+    source = ref_text if ref_text else prompt_text
+    tokens = re.findall(r"[a-zA-Z0-9_+-]{3,}", source.lower())
+    keywords: list[str] = []
+    for tok in tokens:
+        if tok not in _STOPWORDS and tok not in keywords:
+            keywords.append(tok)
+        if len(keywords) >= 6:
+            break
+    if ref_text:
+        criteria = f"Rubric: Address reference concepts ({', '.join(keywords) or 'core terms'}) in a clear explanation (12+ words)."
+    else:
+        criteria = f"Rubric (heuristic, no key in document): Address prompt concepts ({', '.join(keywords) or 'core terms'}) with a clear explanation (12+ words)."
+    return keywords, criteria
+
+
+def evaluate_theory_response(question: dict[str, object], response_text: str) -> tuple[float, str, str]:
+    """Immediately evaluate a written theory response against transparent rubric criteria."""
+    keywords, criteria = build_theory_rubric(question)
+    clean_resp = response_text.strip()
+    words = re.findall(r"[a-zA-Z0-9_+-]+", clean_resp.lower())
+    word_set = set(words)
+
+    matched = [kw for kw in keywords if kw in word_set or kw in clean_resp.lower()]
+    missed = [kw for kw in keywords if kw not in matched]
+    coverage = (len(matched) / len(keywords)) if keywords else (1.0 if len(words) >= 12 else 0.0)
+    has_depth = len(words) >= 12
+
+    if coverage >= 0.5 and has_depth:
+        score = 1.0
+        fb = (
+            f"Evaluated as Complete (1.0): Covered {', '.join(matched) if matched else 'key ideas'} "
+            f"with sufficient detail ({len(words)} words)."
+        )
+    elif coverage > 0.0 or len(words) >= 8:
+        score = 0.5
+        missing_note = f" Missing/unmentioned terms: {', '.join(missed[:3])}." if missed else ""
+        depth_note = " Add a bit more explanation (12+ words)." if not has_depth else ""
+        fb = f"Evaluated as Partial (0.5):{missing_note}{depth_note}".strip()
+    else:
+        score = 0.0
+        fb = (
+            f"Evaluated as Incomplete (0.0): Response is too brief ({len(words)} words) "
+            f"or missing expected concepts ({', '.join(keywords[:4])})."
+        )
+    return score, fb, criteria
+
+
 def build_practice_model(questions: list[dict[str, object]]) -> MultiSkillElo:
     """Build a MultiSkillElo instance from reviewed document questions.
 

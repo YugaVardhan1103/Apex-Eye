@@ -253,6 +253,17 @@ def test_document_worksheet_edge_cases_and_docx_tables() -> None:
     assert pptx_qs[0]["question_type"] == "multiple_choice"
     assert "A. 24" in str(pptx_qs[0]["choices"]) and "B. 23" in str(pptx_qs[0]["choices"])
 
+    # Instant theory evaluation with transparent rubric
+    from src.doc_practice import evaluate_theory_response
+    theory_q = {"prompt": "Explain why binary search has O(log n) time complexity.", "answer_key": "halves sorted array"}
+    sc_hi, fb_hi, crit = evaluate_theory_response(
+        theory_q,
+        "Binary search repeatedly halves the sorted array at each step, giving logarithmic O(log n) time.",
+    )
+    assert sc_hi == 1.0 and "Complete" in fb_hi and "Rubric:" in crit
+    sc_lo, _, _ = evaluate_theory_response(theory_q, "ok")
+    assert sc_lo == 0.0
+
 
 def test_streamlit_app_smoke() -> None:
     app_path = Path(__file__).resolve().parent.parent / "src" / "app.py"

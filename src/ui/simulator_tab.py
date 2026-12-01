@@ -5,7 +5,13 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from src.doc_practice import check_objective_answer, has_checkable_answer_key, parse_choices
+from src.doc_practice import (
+    build_theory_rubric,
+    check_objective_answer,
+    evaluate_theory_response,
+    has_checkable_answer_key,
+    parse_choices,
+)
 from src.model import MultiSkillElo
 from src.recommender import recommend_next_question, recommend_next_topic_and_question
 from src.store import (
@@ -216,32 +222,30 @@ def render_simulator_tab(
                 _record_attempt(model, user_id, selected_topic, rec, 0)
                 st.rerun()
         elif q_meta and q_text:
-            theory_key = f"sim_theory_saved_{problem_id_str}_{step_idx}"
+            _, rubric_text = build_theory_rubric(q_meta)
+            st.caption(rubric_text)
             theory_resp = st.text_area(
                 "Your theory / written answer",
                 key=f"sim_theory_input_{problem_id_str}_{step_idx}",
-                height=100,
+                height=110,
                 placeholder="Write your explanation or solution here...",
             )
-            if st.button("Save & Submit Answer", key="sim_theory_submit_btn", disabled=not can_answer):
+            if st.button(
+                "Submit Answer & Update Mastery",
+                type="primary",
+                key="sim_theory_submit_btn",
+                disabled=not can_answer,
+            ):
                 if not theory_resp.strip():
                     st.error("Please enter a written answer before submitting.")
                 else:
-                    st.session_state[theory_key] = theory_resp.strip()
-            if st.session_state.get(theory_key):
-                st.info(f"**Submitted answer:** {st.session_state[theory_key]}")
-            st.caption(
-                "Open-ended theory answers are not auto-graded. Submit your response above, then self-mark below."
-            )
-            tm1, tm2, _ = st.columns([1, 1, 2])
-            if tm1.button("Self-mark: Correct", type="primary", key="sim_theory_correct", disabled=not can_answer, width="stretch"):
-                st.session_state["sim_last_feedback"] = (True, f"{problem_id_str}: Theory response marked Correct (self-marked).")
-                _record_attempt(model, user_id, selected_topic, rec, 1)
-                st.rerun()
-            if tm2.button("Self-mark: Incorrect", key="sim_theory_wrong", disabled=not can_answer, width="stretch"):
-                st.session_state["sim_last_feedback"] = (False, f"{problem_id_str}: Theory response marked Incorrect (self-marked).")
-                _record_attempt(model, user_id, selected_topic, rec, 0)
-                st.rerun()
+                    score_val, fb_msg, _ = evaluate_theory_response(q_meta, theory_resp)
+                    st.session_state["sim_last_feedback"] = (
+                        score_val >= 0.5,
+                        f"{problem_id_str}: {fb_msg}",
+                    )
+                    _record_attempt(model, user_id, selected_topic, rec, score_val)
+                    st.rerun()
 
         st.caption("**Demo simulation controls** (step the Elo model directly without answering):")
         act1, act2, _ = st.columns([1, 1, 2])
